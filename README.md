@@ -1,0 +1,93 @@
+# Yorushika Player（夜鹿播放器）
+
+一个 Windows 便携版ヨルシカ（夜鹿）专属桌面播放器：本地曲库、动态歌词、平假名学习模式、
+LIVE 逐首时间轴、MV、两个播放彩蛋。Electron + NestJS + Vue 3。
+
+- 作者：**时雨丸子**
+- 许可证：MIT（见 [LICENSE](LICENSE)）
+- 版本：见 `package.json` 与程序「设置 → 关于」
+- 说明：粉丝作品，不包含任何受版权保护的音频/视频文件。
+
+## 截图
+
+![主页](docs/screenshots/home.png)
+
+![播放页与动态歌词](docs/screenshots/nowplaying.png)
+
+![平假名学习模式](docs/screenshots/furigana.png)
+
+## 功能
+
+- 本地曲库：选择文件夹/拖入文件自动匹配曲目，重复文件自动去重
+- 播放：顺序/循环/随机、手动队列、拖拽排序、淡入淡出切歌
+- 歌词：在线抓取 + 本地缓存、逐句高亮、翻译、学习模式（汉字平假名、唱音修正）
+- LIVE：5 场演唱会、逐段时间码，点击直接空降到 B 站整场视频对应时间
+- MV：内嵌 B 站播放器，可在浏览器打开
+- 彩蛋：藍二乗墨迹、春泥棒樱花；标题栏随主题与彩蛋无缝变色
+- **B 站音源（可选）**：本机没有的歌，可用 B 站视频的音轨来听（有损；默认关闭，可在设置里开启并登录 B 站）
+- **CD / 光驱**：检测音频 CD、按轨道时长识别专辑（自动填曲名与歌词），通过 Windows MCI 直接播放（无需先抓轨），播放页使用普通银白 CD 光盘造型（其他模式仍为黑胶）；CD 页可手动切换「MCI 直接播放 / 抓轨 WAV」并一键打开 WAV 文件夹（需要 Windows 光驱）
+- 隐私：无遥测；联网仅用于歌词、LIVE/MV、本地服务，以及开启 B 站音源后的音轨获取
+
+## 开发
+
+```bash
+pnpm install
+node build/build-main.mjs     # 主进程 + preload
+node node_modules/vite/bin/vite.js build   # 渲染层
+node tests/run.mjs            # 33 项自动化测试
+node build/package.mjs        # 打包（自动清理运行残留）
+```
+
+## B 站音源与账号
+
+- 设置 → 关于 → 打开「使用 B 站作为音源」后，本机没有的歌会自动用 B 站视频的音轨播放
+  （只取声音、不显示画面；音质为有损，界面会提示）。
+- 在线音源仅取 UP 主 `lldazell`（UID 1041772184）的投稿；随包附带投稿快照，播放时后台再用 WBI 签名刷新列表。不再提供手动换源界面。
+- 旁边的箭头可打开应用内 B 站登录窗口；登录态保存在本机，LIVE/MV 内嵌页与音源共用同一个账号。
+- 启动阶段不会请求 B 站账号或匿名指纹接口；只有打开设置查看账号、主动使用在线音源或播放 LIVE/MV 内嵌内容时才会访问 B 站。
+- 在线音源缓存在 `%LOCALAPPDATA%\YorushikaPlayer\data\bili-audio`，可在设置里查看占用并清空。
+- 界面语言、B 站音源开关/模式、CD 播放引擎等偏好保存在 `%LOCALAPPDATA%\YorushikaPlayer\data\prefs.json`，重启后仍生效。
+- 上次音量保存在 `data/state.txt`，启动时会恢复。
+- 本地文件永远优先；音频版权归原作者/UP 所有，仅供个人试听，请支持正版。
+
+## 官方发布包校验（防篡改 / 防冒名）
+
+官方每次发布都会同时提供三个文件：
+
+| 文件 | 内容 |
+| --- | --- |
+| `yorushika-player-<版本>-win-x64.zip` | 程序本体 |
+| `yorushika-player-<版本>-win-x64.zip.sha256` | 压缩包 SHA-256 |
+| `yorushika-player-<版本>-win-x64.zip.sig` + `release.json` | 对哈希的 Ed25519 签名 |
+
+校验方法（Windows PowerShell，需安装 Node.js）：
+
+```powershell
+# 1) 校验哈希
+CertUtil -hashfile .\yorushika-player-1.2.0-win-x64.zip SHA256
+# 2) 校验签名（release.json 里的 signature 是用官方私钥签的）
+node build/verify-release.mjs .\yorushika-player-1.2.0-win-x64.zip release.json
+```
+
+- 哈希或签名对不上 = **不是官方版本，请勿运行**；
+- 官方只从我公布的渠道发布；其它地方拿到的包，以哈希/签名为准；
+- 如果有人拿改过的包（例如加了病毒）冒充，官方签名必然不一致——这就是自证清白的依据。
+
+> 私钥只保存在作者本机，不随任何发布包分发；如果私钥泄露会公告并换新密钥。
+
+## 目录
+
+```
+src/main/        NestJS 主进程（窗口、本地 HTTP 服务、曲库、歌词、注音、版本）
+src/preload/     preload 桥（白名单通道）
+src/render/      Vue 3 渲染层（页面、播放器、歌词、LIVE）
+src/common/      主进程/渲染层共享类型
+resources/      曲库数据、LIVE 时间码、唱音表、kuromoji 词典
+build/          构建、打包、签名、校验、CD 探测脚本
+tests/          CDP 驱动的自动化测试
+```
+
+## 免责声明
+
+本项目为个人学习/粉丝作品，与 n-buna、suis、Universal Music 及 B 站无关。
+所有歌曲、封面、MV、LIVE 视频的版权归各自权利人所有；本项目不提供、不打包任何音视频内容。

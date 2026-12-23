@@ -1,0 +1,47 @@
+Yorushika Player 1.2.0 (Linux x64, experimental)
+===================================================
+
+This is an experimental Linux build produced by cross-building the existing
+Electron app. It has NOT been tested on a real Linux desktop yet.
+
+How to run
+----------
+1. Extract the tar.gz.
+2. Run:  sh ./start-yorushika.sh
+   (or chmod +x ./start-yorushika.sh first, then ./start-yorushika.sh)
+   The launcher adds --no-sandbox, which is needed on many distros because
+   Chromium's setuid sandbox is not configured inside a portable archive.
+3. If the window opens with an empty library, open "我的曲库" and choose your
+   music folder (or drag audio files into the window).
+
+What works on Linux (code-level portable parts)
+-----------------------------------------------
+* Local music library, playback (HTML audio), queue, search, now playing
+* Lyrics and furigana
+* Bilibili audio source (requires network; login is a Chromium session cookie)
+* Official Bilibili MV/LIVE iframe
+* Theme / i18n / local settings
+
+Not available on Linux
+----------------------
+* CD / MCI playback and CD ripping: the Windows MCI/PowerShell backends are
+  intentionally disabled and the CD nav entry is hidden on non-Windows.
+* The Windows launcher (.cmd) and first-run SmartScreen unblocking are not used.
+
+Runtime dependencies (typical Ubuntu/Debian names)
+--------------------------------------------------
+Electron still needs the desktop libraries, e.g.:
+libgtk-3-0 libnss3 libasound2 libgbm1 libxss1 libxtst6
+libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1
+libxdamage1 libxfixes3 libxrandr2 libpango-1.0-0 libcairo2
+(exact package names depend on distro/version; newer Ubuntu may use t64 names).
+
+Data directories
+----------------
+* Linux: $XDG_DATA_HOME/YorushikaPlayer/data, or ~/.local/share/YorushikaPlayer/data
+* Chromium session: <dataDir>/chromium
+* Logs: <dataDir>/electron.log
+
+License / credits
+-----------------
+Fan project, MIT code. Songs, MVs and trademarks belong to their respective owners.

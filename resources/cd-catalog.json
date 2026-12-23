@@ -1,0 +1,628 @@
+{
+  "version": 1,
+  "source": "NetEase Cloud Music track durations (for CD album recognition only)",
+  "albums": [
+    {
+      "id": "natsukusa",
+      "title": "夏草が邪魔をする",
+      "trackCount": 7,
+      "knownDurations": 7,
+      "totalKnown": 1493.13,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "夏陰、ピアノを弾く",
+          "duration": 94.064
+        },
+        {
+          "no": 2,
+          "title": "カトレア",
+          "duration": 188.429
+        },
+        {
+          "no": 3,
+          "title": "言って。",
+          "duration": 242.23
+        },
+        {
+          "no": 4,
+          "title": "あの夏に咲け",
+          "duration": 258.88
+        },
+        {
+          "no": 5,
+          "title": "飛行",
+          "duration": 90.697
+        },
+        {
+          "no": 6,
+          "title": "靴の花火",
+          "duration": 303.299
+        },
+        {
+          "no": 7,
+          "title": "雲と幽霊",
+          "duration": 315.535
+        }
+      ]
+    },
+    {
+      "id": "makeinu",
+      "title": "負け犬にアンコールはいらない",
+      "trackCount": 9,
+      "knownDurations": 8,
+      "totalKnown": 1508.89,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "前世",
+          "duration": 79.24
+        },
+        {
+          "no": 2,
+          "title": "負け犬にアンコールはいらない",
+          "duration": 234.293
+        },
+        {
+          "no": 3,
+          "title": "爆弾魔",
+          "duration": null
+        },
+        {
+          "no": 4,
+          "title": "ヒッチコック",
+          "duration": 222.813
+        },
+        {
+          "no": 5,
+          "title": "落下",
+          "duration": 74.866
+        },
+        {
+          "no": 6,
+          "title": "準透明少年",
+          "duration": 281.466
+        },
+        {
+          "no": 7,
+          "title": "ただ君に晴れ",
+          "duration": 198.973
+        },
+        {
+          "no": 8,
+          "title": "冬眠",
+          "duration": 301.186
+        },
+        {
+          "no": 9,
+          "title": "夏、バス停、君を待つ",
+          "duration": 116.053
+        }
+      ]
+    },
+    {
+      "id": "dakara",
+      "title": "だから僕は音楽を辞めた",
+      "trackCount": 14,
+      "knownDurations": 14,
+      "totalKnown": 2964.8,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "8/31",
+          "duration": 114.2
+        },
+        {
+          "no": 2,
+          "title": "藍二乗",
+          "duration": 246
+        },
+        {
+          "no": 3,
+          "title": "八月、某、月明かり",
+          "duration": 276.3
+        },
+        {
+          "no": 4,
+          "title": "詩書きとコーヒー",
+          "duration": 247.5
+        },
+        {
+          "no": 5,
+          "title": "7/13",
+          "duration": 98.9
+        },
+        {
+          "no": 6,
+          "title": "踊ろうぜ",
+          "duration": 253.8
+        },
+        {
+          "no": 7,
+          "title": "六月は雨上がりの街を書く",
+          "duration": 238.5
+        },
+        {
+          "no": 8,
+          "title": "五月は花緑青の窓辺から",
+          "duration": 185.1
+        },
+        {
+          "no": 9,
+          "title": "夜紛い",
+          "duration": 223.6
+        },
+        {
+          "no": 10,
+          "title": "5/6",
+          "duration": 147.7
+        },
+        {
+          "no": 11,
+          "title": "パレード",
+          "duration": 299.8
+        },
+        {
+          "no": 12,
+          "title": "エルマ",
+          "duration": 219.9
+        },
+        {
+          "no": 13,
+          "title": "4/10",
+          "duration": 170.5
+        },
+        {
+          "no": 14,
+          "title": "だから僕は音楽を辞めた",
+          "duration": 243
+        }
+      ]
+    },
+    {
+      "id": "elma",
+      "title": "エルマ",
+      "trackCount": 14,
+      "knownDurations": 14,
+      "totalKnown": 2902.71,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "車窓",
+          "duration": 115.858
+        },
+        {
+          "no": 2,
+          "title": "憂一乗",
+          "duration": 272.047
+        },
+        {
+          "no": 3,
+          "title": "夕凪、某、花惑い",
+          "duration": 198.533
+        },
+        {
+          "no": 4,
+          "title": "雨とカプチーノ",
+          "duration": 272.259
+        },
+        {
+          "no": 5,
+          "title": "湖の街",
+          "duration": 110.079
+        },
+        {
+          "no": 6,
+          "title": "神様のダンス",
+          "duration": 232.48
+        },
+        {
+          "no": 7,
+          "title": "雨晴るる",
+          "duration": 222.756
+        },
+        {
+          "no": 8,
+          "title": "歩く",
+          "duration": 206.788
+        },
+        {
+          "no": 9,
+          "title": "心に穴が空いた",
+          "duration": 264.497
+        },
+        {
+          "no": 10,
+          "title": "森の教会",
+          "duration": 119.65
+        },
+        {
+          "no": 11,
+          "title": "声",
+          "duration": 288.91
+        },
+        {
+          "no": 12,
+          "title": "エイミー",
+          "duration": 212.908
+        },
+        {
+          "no": 13,
+          "title": "海底、月明かり",
+          "duration": 145.153
+        },
+        {
+          "no": 14,
+          "title": "ノーチラス",
+          "duration": 240.789
+        }
+      ]
+    },
+    {
+      "id": "tousaku",
+      "title": "盗作",
+      "trackCount": 14,
+      "knownDurations": 14,
+      "totalKnown": 2770.68,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "音楽泥棒の自白",
+          "duration": 72.461
+        },
+        {
+          "no": 2,
+          "title": "昼鳶",
+          "duration": 162.834
+        },
+        {
+          "no": 3,
+          "title": "春ひさぎ",
+          "duration": 217.731
+        },
+        {
+          "no": 4,
+          "title": "爆弾魔",
+          "duration": 215.7
+        },
+        {
+          "no": 5,
+          "title": "青年期、空き巣",
+          "duration": 76.275
+        },
+        {
+          "no": 6,
+          "title": "レプリカント",
+          "duration": 217.048
+        },
+        {
+          "no": 7,
+          "title": "花人局",
+          "duration": 333.704
+        },
+        {
+          "no": 8,
+          "title": "朱夏期、音楽泥棒",
+          "duration": 108.65
+        },
+        {
+          "no": 9,
+          "title": "盗作",
+          "duration": 239.114
+        },
+        {
+          "no": 10,
+          "title": "思想犯",
+          "duration": 253.596
+        },
+        {
+          "no": 11,
+          "title": "逃亡",
+          "duration": 288.779
+        },
+        {
+          "no": 12,
+          "title": "幼年期、思い出の中",
+          "duration": 140.852
+        },
+        {
+          "no": 13,
+          "title": "夜行",
+          "duration": 202.726
+        },
+        {
+          "no": 14,
+          "title": "花に亡霊",
+          "duration": 241.206
+        }
+      ]
+    },
+    {
+      "id": "sousaku",
+      "title": "創作",
+      "trackCount": 5,
+      "knownDurations": 5,
+      "totalKnown": 1130.59,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "強盗と花束",
+          "duration": 190.319
+        },
+        {
+          "no": 2,
+          "title": "春泥棒",
+          "duration": 290.279
+        },
+        {
+          "no": 3,
+          "title": "創作",
+          "duration": 93.6
+        },
+        {
+          "no": 4,
+          "title": "風を食む",
+          "duration": 265.951
+        },
+        {
+          "no": 5,
+          "title": "嘘月",
+          "duration": 290.445
+        }
+      ]
+    },
+    {
+      "id": "gentou",
+      "title": "幻燈",
+      "trackCount": 25,
+      "knownDurations": 25,
+      "totalKnown": 6056.52,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "夏の肖像",
+          "duration": 325.787
+        },
+        {
+          "no": 2,
+          "title": "都落ち",
+          "duration": 250.168
+        },
+        {
+          "no": 3,
+          "title": "ブレーメン",
+          "duration": 272.744
+        },
+        {
+          "no": 4,
+          "title": "チノカテ",
+          "duration": 247.667
+        },
+        {
+          "no": 5,
+          "title": "雪国",
+          "duration": 287.646
+        },
+        {
+          "no": 6,
+          "title": "月に吠える",
+          "duration": 266.151
+        },
+        {
+          "no": 7,
+          "title": "451",
+          "duration": 209.564
+        },
+        {
+          "no": 8,
+          "title": "パドドゥ",
+          "duration": 262.188
+        },
+        {
+          "no": 9,
+          "title": "又三郎",
+          "duration": 229.36
+        },
+        {
+          "no": 10,
+          "title": "靴の花火",
+          "duration": 305.674
+        },
+        {
+          "no": 11,
+          "title": "老人と海",
+          "duration": 255.312
+        },
+        {
+          "no": 12,
+          "title": "さよならモルテン",
+          "duration": 295.377
+        },
+        {
+          "no": 13,
+          "title": "いさな",
+          "duration": 264.204
+        },
+        {
+          "no": 14,
+          "title": "左右盲",
+          "duration": 267.359
+        },
+        {
+          "no": 15,
+          "title": "アルジャーノン",
+          "duration": 253.539
+        },
+        {
+          "no": 16,
+          "title": "第一夜",
+          "duration": 260.906
+        },
+        {
+          "no": 17,
+          "title": "第ニ夜",
+          "duration": 253.6
+        },
+        {
+          "no": 18,
+          "title": "第三夜",
+          "duration": 231.812
+        },
+        {
+          "no": 19,
+          "title": "第四夜",
+          "duration": 202.296
+        },
+        {
+          "no": 20,
+          "title": "第五夜",
+          "duration": 220.779
+        },
+        {
+          "no": 21,
+          "title": "第六夜",
+          "duration": 146.588
+        },
+        {
+          "no": 22,
+          "title": "第七夜",
+          "duration": 193.877
+        },
+        {
+          "no": 23,
+          "title": "第八夜",
+          "duration": 181.989
+        },
+        {
+          "no": 24,
+          "title": "第九夜",
+          "duration": 143.23
+        },
+        {
+          "no": 25,
+          "title": "第十夜",
+          "duration": 228.705
+        }
+      ]
+    },
+    {
+      "id": "nininshou",
+      "title": "二人称",
+      "trackCount": 22,
+      "knownDurations": 22,
+      "totalKnown": 4878.33,
+      "tracks": [
+        {
+          "no": 1,
+          "title": "早朝、郵便受け",
+          "duration": 65.279
+        },
+        {
+          "no": 2,
+          "title": "雲になる",
+          "duration": 246.829
+        },
+        {
+          "no": 3,
+          "title": "花も騒めく",
+          "duration": 220.711
+        },
+        {
+          "no": 4,
+          "title": "魔性",
+          "duration": 280.222
+        },
+        {
+          "no": 5,
+          "title": "プレイシック",
+          "duration": 233.963
+        },
+        {
+          "no": 6,
+          "title": "ポスト春",
+          "duration": 199.35
+        },
+        {
+          "no": 7,
+          "title": "太陽",
+          "duration": 265.608
+        },
+        {
+          "no": 8,
+          "title": "晴る",
+          "duration": 272.622
+        },
+        {
+          "no": 9,
+          "title": "忘れてください",
+          "duration": 217.682
+        },
+        {
+          "no": 10,
+          "title": "修羅",
+          "duration": 233.096
+        },
+        {
+          "no": 11,
+          "title": "火星人",
+          "duration": 232.533
+        },
+        {
+          "no": 12,
+          "title": "ルバート",
+          "duration": 229.595
+        },
+        {
+          "no": 13,
+          "title": "火葬",
+          "duration": 182.677
+        },
+        {
+          "no": 14,
+          "title": "アポリア",
+          "duration": 229.066
+        },
+        {
+          "no": 15,
+          "title": "へび",
+          "duration": 260.22
+        },
+        {
+          "no": 16,
+          "title": "うめき",
+          "duration": 197.738
+        },
+        {
+          "no": 17,
+          "title": "啄木鳥",
+          "duration": 215.782
+        },
+        {
+          "no": 18,
+          "title": "ヒッチコック",
+          "duration": 225.1
+        },
+        {
+          "no": 19,
+          "title": "月光浴",
+          "duration": 251.025
+        },
+        {
+          "no": 20,
+          "title": "千鳥",
+          "duration": 252.115
+        },
+        {
+          "no": 21,
+          "title": "櫂",
+          "duration": 238.037
+        },
+        {
+          "no": 22,
+          "title": "海へ",
+          "duration": 129.082
+        }
+      ]
+    }
+  ]
+}

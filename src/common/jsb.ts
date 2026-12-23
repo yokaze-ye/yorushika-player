@@ -1,0 +1,69 @@
+/**
+ * 预加载桥接口契约：主进程 ⇄ 渲染进程的统一桥接定义。
+ *
+ * 渲染层拿到的不是散落的 IPC 事件，而是一个统一的
+ * `window.yoru.call(channel, payload)`。这里做了**白名单**：channel 必须
+ * 在这个枚举里，主进程才会转发，避免页面调用任意原生能力。
+ */
+
+export const JSB_CHANNELS = [
+  /** 宿主信息：版本、本地 API 地址、运行时版本 */
+  'host.info',
+  /** 打开系统文件选择器，返回音频路径数组 */
+  'dialog.pickFiles',
+  /** 打开系统目录选择器，返回目录路径 */
+  'dialog.pickFolder',
+  /** 设置窗口标题栏颜色（纸色 / 天空蓝 / 樱花粉），null 表示恢复 */
+  'window.setCaption',
+  /** 全屏切换 */
+  'window.setFullscreen',
+  /** 只读：当前是否全屏 */
+  'window.isFullscreen',
+  /** 最小化 */
+  'window.minimize',
+  /** 最大化 / 还原（Linux 自绘标题栏按钮用） */
+  'window.toggleMaximize',
+  /** 关闭窗口 */
+  'window.close',
+  /** 用系统默认浏览器打开外链 */
+  'shell.openExternal',
+  /** 退出应用 */
+  'app.quit',
+] as const;
+
+export type JsbChannel = (typeof JSB_CHANNELS)[number];
+
+export function isJsbChannel(value: unknown): value is JsbChannel {
+  return typeof value === 'string' && (JSB_CHANNELS as readonly string[]).includes(value);
+}
+
+export interface JsbRequest {
+  channel: JsbChannel;
+  payload?: unknown;
+}
+
+export interface JsbResponse<T = unknown> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+}
+
+export interface HostInfo {
+  appVersion: string;
+  apiBase: string;
+  platform: string;
+  electron: string;
+  chrome: string;
+  node: string;
+  dev: boolean;
+  productName: string;
+}
+
+export interface YoruBridge {
+  apiBase: string;
+  platform: string;
+  versions: { electron: string; chrome: string; node: string };
+  call<T = unknown>(channel: JsbChannel, payload?: unknown): Promise<JsbResponse<T>>;
+  /** 拖入的 File → 磁盘路径（空字符串表示拿不到） */
+  pathForFile(file: unknown): string;
+}

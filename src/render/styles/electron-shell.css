@@ -1,0 +1,743 @@
+/* Electron 壳层：把原生标题栏换成和页面同色的自绘标题条（纸色 / 天空蓝 / 樱花粉） */
+:root {
+  --titlebar-h: 34px;
+  --egg-ease: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* Linux/WSLg：原生窗口管理器不画圆角，透明窗口由页面裁出圆角。
+   Windows 11 继续交给 DWM；全屏时不裁，避免屏幕四角露桌面。 */
+html.platform-linux { background: transparent; }
+html.platform-linux body:not(.is-fullscreen) { clip-path: inset(0 round 12px); }
+
+/* 页面整体下移，给标题条让出位置 */
+body {
+  padding-top: var(--titlebar-h);
+}
+
+/* 原版按「原生标题栏在页面之外」排的版，这里把 34px 从视口里扣掉 */
+.frame {
+  height: calc(100vh - var(--titlebar-h) - 28px - 106px);
+}
+
+.titlebar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: var(--titlebar-h);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--serif);
+  font-size: 10.5px;
+  letter-spacing: 0.26em;
+  text-transform: uppercase;
+  user-select: none;
+  -webkit-app-region: drag;
+  /* 和页面彩蛋同一缓动、同一时长：看上去是一整块在变色 */
+  transition:
+    background-color 1.9s var(--egg-ease),
+    color 0.6s ease;
+}
+
+/* 右侧留给系统窗口按钮（最小化 / 最大化 / 关闭） */
+.titlebar::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 0;
+  width: 140px;
+  height: 100%;
+}
+
+/* Linux 透明窗口不显示原生 titleBarOverlay 按钮，自绘一套 Windows 11 风格按钮。 */
+/* WSLg 会把整条 drag 区的指针事件截走（子按钮 no-drag 不生效），
+   所以 Linux 把可拖动区单独做成按钮左侧的 .tb-drag，不与按钮重叠。 */
+html.platform-linux .titlebar {
+  -webkit-app-region: no-drag;
+}
+html.platform-linux .titlebar::after {
+  display: none;
+}
+html.platform-linux .tb-mark {
+  pointer-events: none;
+}
+.tb-drag {
+  position: absolute;
+  inset: 0 138px 0 0;
+  z-index: 0;
+  -webkit-app-region: drag;
+}
+
+.tb-controls {
+  position: absolute;
+  right: 0;
+  top: 0;
+  height: 100%;
+  z-index: 1;
+  display: flex;
+  -webkit-app-region: no-drag;
+}
+.tb-btn {
+  width: 46px;
+  height: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: inherit;
+  opacity: 0.84;
+}
+.tb-btn:hover {
+  background: rgba(22, 22, 20, 0.08);
+  opacity: 1;
+}
+.tb-btn:active {
+  background: rgba(22, 22, 20, 0.14);
+}
+.tb-btn svg {
+  width: 10px;
+  height: 10px;
+  stroke-width: 1.05;
+}
+.tb-btn.tb-close:hover {
+  background: #c42b1c;
+  color: #fff;
+  opacity: 1;
+}
+.tb-btn.tb-close:active {
+  background: #b32b1c;
+}
+
+.titlebar .tb-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0.82;
+}
+
+.titlebar .tb-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.5;
+}
+
+/* 彩蛋配色：底色由 JS 内联驱动（含过渡时长），这里只调整文字与按钮前景 */
+.titlebar.egg-sky {
+  color: #12313f;
+}
+
+.titlebar.egg-sakura {
+  color: #4a2230;
+}
+
+/* 全屏覆盖层从标题条下方开始，避免遮住窗口按钮 */
+.nowplay,
+.modal,
+.settings {
+  top: var(--titlebar-h);
+}
+
+/* 焦点框：去掉系统强调色（有的机器是橘色），键盘导航时用主题色的细线 */
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 1.5px solid currentColor;
+  outline-offset: 2px;
+}
+
+/* 曲库导入框改成真正的 button：整块都能点、能 Tab 聚焦，外观保持虚线卡片 */
+button.drop {
+  display: block;
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  appearance: none;
+  -webkit-appearance: none;
+}
+button.drop:focus-visible {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 3px;
+}
+
+/* 侧栏：导航不动，作品目录单独滚动，条目高度恒定，窗口缩放不会把字挤在一起 */
+.side-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+/* 关键：不让条目被压缩。之前 flex 子项默认会 shrink，内容被压扁就不会溢出，
+   滚动条也就永远不出现，看起来像「动不了」 */
+.side-scroll .nav-item,
+.side-scroll .side-label,
+.side-scroll .side-album {
+  flex: 0 0 auto;
+}
+.side-scroll .side-albums {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
+}
+.side-scroll .side-albums::-webkit-scrollbar {
+  width: 8px;
+}
+.side-scroll .side-albums::-webkit-scrollbar-track {
+  background: transparent;
+}
+.side-scroll .side-albums::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: 8px;
+  border: 2px solid var(--dark);
+}
+.side-scroll .side-albums:hover::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+/* 学习模式按钮：麦克风 + 音符，点在唱片页右下（音量左边） */
+.np-study {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  transition: 0.18s ease;
+  flex: none;
+}
+.np-study svg {
+  width: 17px;
+  height: 17px;
+}
+.np-study:hover {
+  background: rgba(0, 0, 0, 0.06);
+  color: var(--ink);
+}
+.np-study.on {
+  background: var(--ink);
+  color: var(--white);
+}
+
+/* 歌词放大 + 汉字上方平假名 */
+.np-lyrics.study {
+  gap: 26px;
+}
+.np-lyrics.study .nline {
+  opacity: 0.42;
+}
+.np-lyrics.study .nline.on {
+  opacity: 1;
+}
+.np-lyrics.study .nline .orig {
+  font-size: 27px;
+  line-height: 2.2;
+}
+.np-lyrics.study .nline.on .orig {
+  font-size: 31px;
+}
+/* 学习模式：下一句「次强调」——比普通句大一点、深一点，但弱于当前句 */
+.np-lyrics.study .nline.next {
+  opacity: 0.78;
+  transform: scale(1.05);
+}
+.np-lyrics.study .nline.next .orig {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.np-lyrics.study .nline.next .tr {
+  color: var(--ink-2);
+}
+.np-lyrics.study .nline .tr {
+  font-size: 13.5px;
+  margin-top: 4px;
+}
+.np-lyrics ruby {
+  ruby-position: over;
+}
+.np-lyrics rt {
+  font-size: 0.44em;
+  line-height: 1.1;
+  color: var(--muted);
+  letter-spacing: 0;
+  font-family: var(--serif);
+}
+.np-lyrics .nline.on rt {
+  color: var(--ink-2);
+}
+body.is-fullscreen {
+  padding-top: 0;
+}
+
+body.is-fullscreen .titlebar {
+  display: none;
+}
+
+body.is-fullscreen .frame {
+  height: calc(100vh - 28px - 106px);
+}
+
+
+/* 「关于」面板：作者 / 版本 / 构建指纹 / 许可证 */
+.about-grid {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 6px 14px;
+  padding: 10px 20px 4px;
+  font-size: 11px;
+  line-height: 1.6;
+}
+.about-k {
+  color: var(--dim);
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  white-space: nowrap;
+}
+.about-v {
+  color: var(--ink);
+  word-break: break-all;
+}
+.about-v.mono {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+.about-note {
+  padding: 4px 20px 14px;
+  font-size: 10px;
+  line-height: 1.8;
+  color: var(--dim);
+}
+.about-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px 10px;
+}
+.about-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: #fffefb;
+  color: var(--muted);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  transition: 0.18s ease;
+}
+.about-action:hover:not(:disabled) {
+  border-color: var(--ink);
+  color: var(--ink);
+  background: rgba(17, 17, 16, 0.03);
+}
+.about-action:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.about-action svg {
+  width: 12px;
+  height: 12px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.about-action svg.spin {
+  animation: aboutSpin 1.1s linear infinite;
+}
+@keyframes aboutSpin {
+  to { transform: rotate(360deg); }
+}
+.about-update {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 20px 12px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(17, 17, 16, 0.045);
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: var(--dim);
+}
+.about-update-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--muted);
+}
+.about-update.latest .about-update-dot { background: #5d9a76; }
+.about-update.available .about-update-dot { background: #c58a36; }
+.about-update.error .about-update-dot { background: #b36b62; }
+.about-update-text {
+  flex: 1;
+  min-width: 0;
+}
+.about-update-link {
+  flex: none;
+  font-size: 10.5px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  white-space: nowrap;
+}
+.about-update-link:hover { opacity: 0.6; }
+.about-update-text {
+  font-size: 10px;
+  color: var(--dim);
+}
+
+
+/* ================= 关于 / B 站音源设置 ================= */
+.about-label {
+  padding: 6px 20px 2px;
+}
+.bili-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px 6px;
+}
+.bili-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.bili-text b {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink);
+  letter-spacing: 0.02em;
+}
+.bili-text span {
+  font-size: 10px;
+  line-height: 1.7;
+  color: var(--dim);
+}
+.bili-mode {
+  position: relative;
+  flex: none;
+}
+.bili-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  background: #fffefb;
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: 0.18s ease;
+}
+.bili-mode-btn:hover:not(:disabled),
+.bili-mode-btn[aria-expanded='true'] {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.bili-mode-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.bili-mode-btn svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.18s ease;
+}
+.bili-mode-btn[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+.bili-mode-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  width: 250px;
+  padding: 6px;
+  border-radius: 14px;
+  background: #fffefb;
+  border: 1px solid var(--line-2);
+  box-shadow: 0 22px 46px -20px rgba(0, 0, 0, 0.45);
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bili-mode-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 10px;
+  transition: 0.16s ease;
+}
+.bili-mode-opt:hover {
+  background: rgba(17, 17, 16, 0.05);
+}
+.bili-mode-opt.on {
+  background: rgba(17, 17, 16, 0.08);
+}
+.bili-mode-opt::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-top: 6px;
+  flex: none;
+  background: transparent;
+  border: 1px solid var(--line-2);
+}
+.bili-mode-opt.on::before {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.bili-mode-opt-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.bili-mode-opt-text b {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink);
+  line-height: 1.45;
+  white-space: normal;
+}
+.bili-mode-opt-text i {
+  font-style: normal;
+  font-size: 9px;
+  color: var(--dim);
+  line-height: 1.5;
+}
+.bili-policy {
+  padding: 0 20px 10px;
+  font-size: 9px;
+  line-height: 1.6;
+  color: var(--dim);
+}
+.switch {
+  position: relative;
+  width: 38px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  background: #fffefb;
+  flex: none;
+  transition: 0.2s ease;
+}
+.switch i {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--dim);
+  transition: 0.2s ease;
+}
+.switch.on {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.switch.on i {
+  left: 18px;
+  background: var(--white);
+}
+.bili-arrow {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line-2);
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--muted);
+  transition: 0.2s ease;
+}
+.bili-arrow:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.bili-arrow:disabled {
+  opacity: 0.4;
+}
+.bili-arrow svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bili-account {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  padding: 0 20px 10px;
+  font-size: 10.5px;
+  color: var(--dim);
+}
+.bili-account .link {
+  font-size: 10.5px;
+}
+.bili-cache {
+  margin-left: auto;
+  font-size: 9.5px;
+  color: var(--dim);
+}
+.about-author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 20px;
+  border-top: 1px solid var(--line);
+}
+.about-toggle {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted);
+  padding: 4px 6px;
+  border-radius: 8px;
+  transition: 0.16s ease;
+}
+.about-toggle:hover {
+  color: var(--ink);
+  background: rgba(17, 17, 16, 0.05);
+}
+.about-toggle svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s ease;
+}
+.about-toggle svg.open {
+  transform: rotate(180deg);
+}
+.about-details {
+  padding-bottom: 4px;
+}
+.online-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-2);
+  font-family: var(--mono);
+  font-size: 10px;
+  line-height: 1.5;
+  letter-spacing: 0.08em;
+  color: var(--dim);
+  vertical-align: middle;
+  font-weight: 400;
+  cursor: default;
+  pointer-events: none;
+  cursor: pointer;
+  transition: 0.16s ease;
+}
+.online-tag:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.online-tag svg {
+  width: 10px;
+  height: 10px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 在线音源候选弹窗 */
+.bili-pick-box {
+  width: 520px;
+  max-width: 92vw;
+}
+.bili-pick-desc {
+  padding: 14px 20px 6px;
+  font-size: 11px;
+  color: var(--dim);
+  line-height: 1.7;
+}
+.bili-pick-body {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-bottom: 8px;
+}
+.bili-cand {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  text-align: left;
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+  transition: background 0.15s ease;
+}
+.bili-cand:hover {
+  background: rgba(17, 17, 16, 0.04);
+}
+.bili-cand.current {
+  background: rgba(17, 17, 16, 0.06);
+}
+.bili-cand-title {
+  font-size: 12.5px;
+  color: var(--ink);
+  line-height: 1.5;
+}
+.bili-cand-now {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line-2);
+  border-radius: 999px;
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  vertical-align: 1px;
+}
+.bili-cand-meta {
+  font-size: 10px;
+  color: var(--dim);
+  letter-spacing: 0.04em;
+}

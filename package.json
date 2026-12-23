@@ -1,0 +1,44 @@
+{
+  "name": "yorushika-player",
+  "productName": "Yorushika",
+  "version": "1.2.0",
+  "private": true,
+  "description": "夜鹿播放器 · Electron 桌面版（NestJS 主进程 + Vue 3 渲染层 + 预加载桥）",
+  "main": "dist/main/index.js",
+  "author": "时雨丸子",
+  "license": "MIT",
+  "scripts": {
+    "dev": "node build/dev.mjs",
+    "build:main": "node build/build-main.mjs",
+    "build:render": "vite build",
+    "build": "node build/build-main.mjs && vite build",
+    "typecheck": "tsc -p tsconfig.main.json --noEmit",
+    "test": "node tests/run.mjs",
+    "test:unit": "node --experimental-transform-types --test tests/unit.mjs",
+    "start": "electron .",
+    "pack:dir": "electron-builder --dir",
+    "pack:zip": "electron-builder --win zip",
+    "pack:linux": "electron-builder --config electron-builder.linux.config.js --linux tar.gz",
+    "verify:release": "node build/release-gate.mjs",
+    "sbom": "node build/make-notices.mjs"
+  },
+  "dependencies": {
+    "@nestjs/common": "^11.1.6",
+    "@nestjs/core": "^11.1.6",
+    "kuromoji": "^0.1.2",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@esbuild/win32-x64": "0.25.12",
+    "@types/node": "^24.9.2",
+    "@vitejs/plugin-vue": "^6.0.1",
+    "electron": "^45.6.2",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.25.11",
+    "typescript": "^5.9.3",
+    "vite": "^7.1.12",
+    "vue": "^3.5.22",
+    "vue-tsc": "^3.1.1"
+  }
+}

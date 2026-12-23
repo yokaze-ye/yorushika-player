@@ -1,0 +1,31 @@
+# dependencies / build outputs
+node_modules/
+dist/
+release/
+.cache/
+.userdata/
+.测试数据/
+tests/.tmp/
+verification/
+
+# research screenshots & huge experiment binaries (source/README remain tracked)
+build/*.png
+experiments/**/*.exe
+experiments/**/*.exe.quarantined
+experiments/ape-launcher/quarantine/
+experiments/**/*.part
+
+# secrets — NEVER commit signing keys or local session data
+build/signing/private.pem
+build/signing/*.key
+*.pem
+!build/signing/public.pem
+*.env
+*.log
+*.tmp
+*.part
+*.part-*
+
+# OS
+.DS_Store
+Thumbs.db

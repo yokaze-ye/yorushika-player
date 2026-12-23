@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <title>ヨルシカ</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 460px;
+        height: 340px;
+        overflow: hidden;
+        background: transparent;
+        user-select: none;
+      }
+      #stage {
+        position: relative;
+        width: 460px;
+        height: 340px;
+        opacity: 1;
+        transition: opacity 0.38s ease;
+      }
+      #halo {
+        position: absolute;
+        inset: 0;
+        background: url('./splash-halo.png') center / 100% 100% no-repeat;
+      }
+      #eye {
+        position: absolute;
+        inset: 0;
+        background-image: url('./splash.png');
+        /* 8 列 × 6 行，每格 460×340（和旧版 C# 的精灵图一致） */
+        background-size: 3680px 2040px;
+        background-repeat: no-repeat;
+        background-position: 0 0;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage">
+      <div id="halo"></div>
+      <div id="eye"></div>
+    </div>
+    <script>
+      (() => {
+        const CW = 460;
+        const CH = 340;
+        const COLS = 8;
+        // 旧版 BuildSplashSequence()：起手 4 帧 → 眨眼 → 停顿 → 再眨眼 → 停顿 → 收尾 6 帧
+        const lead = [15, 16, 17, 18];
+        const blink = [19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32];
+        const pause = [33, 34, 35, 36, 37];
+        const seq = [...lead, ...blink, ...pause, ...blink, ...pause, 38, 39, 40, 41, 42, 43];
+
+        const eye = document.getElementById('eye');
+        const stage = document.getElementById('stage');
+
+        function show(frame) {
+          const col = frame % COLS;
+          const row = Math.floor(frame / COLS);
+          eye.style.backgroundPosition = `${-col * CW}px ${-row * CH}px`;
+        }
+
+        let step = 0;
+        window.__seqDone = false;
+        show(seq[0]);
+        const timer = setInterval(() => {
+          if (step < seq.length - 1) {
+            step += 1;
+            show(seq[step]);
+            return;
+          }
+          clearInterval(timer);
+          window.__seqDone = true;
+        }, 50);
+
+        window.__fadeOut = () => {
+          stage.style.opacity = '0';
+          setTimeout(() => {
+            window.__faded = true;
+          }, 420);
+        };
+      })();
+    </script>
+  </body>
+</html>
