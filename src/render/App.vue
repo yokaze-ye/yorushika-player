@@ -3,10 +3,12 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import PlayerBar from './components/PlayerBar.vue';
 import QueuePanel from './components/QueuePanel.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
+import UpdateNotice from './components/UpdateNotice.vue';
 import SideNav from './components/SideNav.vue';
 import TopBar from './components/TopBar.vue';
 import { installAutoTranslate } from './lib/i18n';
 import { t } from './lib/i18n';
+import { checkForUpdates } from './lib/updates';
 import {
   bili,
   catalog,
@@ -266,6 +268,7 @@ function onKeyup(e: KeyboardEvent): void {
   }
 }
 
+let startupUpdateTimer = 0;
 onMounted(() => {
   void ensureLibraryLoaded();
   void loadVersion();
@@ -285,9 +288,14 @@ onMounted(() => {
   window.addEventListener('drop', onDrop);
   window.addEventListener('dragend', resetDrag);
   window.addEventListener('blur', resetDrag);
+  // 启动后稍等界面稳定再静默检查更新；不阻塞启动，失败也不会打扰用户。
+  startupUpdateTimer = window.setTimeout(() => {
+    if (navigator.onLine !== false) void checkForUpdates();
+  }, 1500);
 });
 
 onBeforeUnmount(() => {
+  window.clearTimeout(startupUpdateTimer);
   window.removeEventListener('yoru:open-mv', onOpenMv);
   window.removeEventListener('yoru:open-video', onOpenVideo);
   window.removeEventListener('keydown', onKeydown);
@@ -380,6 +388,7 @@ onBeforeUnmount(() => {
   <NowPlaying v-if="ui.nowPlaying" />
 
   <SettingsPanel :open="settingsOpen" @close="settingsOpen = false" />
+  <UpdateNotice />
 
   <div class="dropzone" :class="{ show: dragging }">
     <div class="dz-card">

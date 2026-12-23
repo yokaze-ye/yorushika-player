@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import type { Lang } from '../lib/i18n';
 import { lang, setLang, t } from '../lib/i18n';
 import { api } from '../lib/api';
-import type { UpdateCheckResult } from '../../common/update';
+import { checkForUpdates, openUpdatePage, updates } from '../lib/updates';
 import {
   about,
   appVersion,
@@ -65,20 +65,11 @@ async function exportDiagnostics(): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
-const updateChecking = ref(false);
-const updateResult = ref<UpdateCheckResult | null>(null);
 async function checkUpdateNow(): Promise<void> {
-  if (updateChecking.value) return;
-  updateChecking.value = true;
-  updateResult.value = null;
-  try {
-    updateResult.value = await api.checkUpdate();
-  } finally {
-    updateChecking.value = false;
-  }
+  await checkForUpdates();
 }
 const updateText = computed(() => {
-  const r = updateResult.value;
+  const r = updates.result;
   if (!r) return '';
   if (!r.ok) return t('update.failed');
   if (r.available) return (t('update.available') as string).replace('{v}', r.latestVersion || '');
@@ -86,15 +77,11 @@ const updateText = computed(() => {
   return (t('update.latest') as string).replace('{v}', r.currentVersion || '');
 });
 const updateState = computed(() => {
-  const r = updateResult.value;
+  const r = updates.result;
   if (!r) return '';
   if (!r.ok) return 'error';
   return r.available ? 'available' : 'latest';
 });
-async function openUpdatePage(): Promise<void> {
-  const url = updateResult.value?.releasePage || updateResult.value?.downloadUrl || '';
-  if (url) await window.yoru?.call('shell.openExternal', url);
-}
 </script>
 
 <template>
@@ -231,16 +218,16 @@ async function openUpdatePage(): Promise<void> {
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></svg>
             {{ t('about.diagnostics') }}
           </button>
-          <button class="about-action" type="button" :disabled="updateChecking" @click="checkUpdateNow">
-            <svg viewBox="0 0 24 24" :class="{ spin: updateChecking }" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
-            {{ updateChecking ? t('update.checking') : t('update.check') }}
+          <button class="about-action" type="button" :disabled="updates.checking" @click="checkUpdateNow">
+            <svg viewBox="0 0 24 24" :class="{ spin: updates.checking }" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
+            {{ updates.checking ? t('update.checking') : t('update.check') }}
           </button>
         </div>
         <div v-if="updateText" class="about-update" :class="updateState" role="status" aria-live="polite">
           <span class="about-update-dot" aria-hidden="true"></span>
           <span class="about-update-text">{{ updateText }}</span>
           <button
-            v-if="updateResult?.ok && updateResult.available"
+            v-if="updates.result?.ok && updates.result.available"
             type="button"
             class="about-update-link"
             @click="openUpdatePage"

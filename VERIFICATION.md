@@ -1,6 +1,6 @@
 ﻿# Yorushika Player — 质量加固验证记录
 
-当前部署：1.2.0 win-x64，构建 `9228227a4883769d`（2026-12-23 20:23），随包 lldazell 投稿快照 110 条
+当前部署：1.2.0 win-x64，构建 `dc036c4237a41ec1`（2026-12-23 21:26），随包 lldazell 投稿快照 110 条
 
 ## 已完成的改动
 
@@ -20,7 +20,7 @@
 | 发布门禁 | `build/release-gate.mjs`：dist 引用完整、无未引用资源、manifest/zip/sha 一致；`--installed` 逐文件 SHA-256 对照安装目录 |
 | 第三方清单 | `build/make-notices.mjs` 生成 `THIRD_PARTY_NOTICES.md`、`sbom.cdx.json` |
 | 更新完整性工具 | `build/update-manifest.mjs`（Ed25519 签名/验签）、`build/verify-update-artifact.mjs`（验签+SHA/大小） |
-| 应用内更新检查 | `/api/update/check` 读取 GitHub Release 的 `update.json`，随包 `resources/update-public.pem` 验签 + 版本比较；设置「关于」→「检查更新」；只检测不下载/不执行 |
+| 应用内更新检查 | `/api/update/check` 读取 GitHub Release 的 `update.json`，随包 `resources/update-public.pem` 验签 + 版本比较；设置「关于」→「检查更新」；启动 1.5 秒后自动静默检查一次；只检测不下载/不执行；失败不打扰 |
 | 原子导入 | 曲库导入写 `.part-*` 成功后 rename，失败清理并返回错误 |
 | 文档 | README 行为同步、CHANGELOG、本验证记录 |
 

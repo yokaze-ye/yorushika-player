@@ -741,3 +741,99 @@ body.is-fullscreen .frame {
   color: var(--dim);
   letter-spacing: 0.04em;
 }
+
+/* 启动后检查到新版本：标题栏右侧下方的小通知卡片 */
+.update-notice {
+  position: fixed;
+  top: calc(var(--titlebar-h) + 12px);
+  right: 18px;
+  z-index: 64;
+  width: min(312px, calc(100vw - 36px));
+  padding: 13px 15px 13px;
+  border: 1px solid var(--line-2);
+  border-radius: 16px;
+  background: var(--sheet, #fffefb);
+  color: var(--ink);
+  box-shadow:
+    0 24px 60px -30px rgba(0, 0, 0, 0.5),
+    0 3px 12px rgba(0, 0, 0, 0.045);
+}
+.un-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+}
+.un-kicker {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.un-close {
+  width: 23px;
+  height: 23px;
+  margin: -3px -5px -3px 0;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--muted);
+  transition: 0.16s ease;
+}
+.un-close:hover {
+  color: var(--ink);
+  background: rgba(17, 17, 16, 0.06);
+}
+.un-close svg {
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+.un-title {
+  font-family: var(--serif);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.035em;
+  line-height: 1.55;
+  color: var(--ink);
+}
+.un-body {
+  margin: 5px 0 11px;
+  font-size: 10.5px;
+  line-height: 1.75;
+  color: var(--dim);
+}
+.un-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+.un-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 13px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--white, #fff);
+  font-size: 10.5px;
+  letter-spacing: 0.035em;
+  transition: 0.18s ease;
+}
+.un-btn:hover {
+  opacity: 0.82;
+}
+.un-enter-active,
+.un-leave-active {
+  transition:
+    opacity 0.24s var(--egg-ease),
+    transform 0.24s var(--egg-ease);
+}
+.un-enter-from,
+.un-leave-to {
+  opacity: 0;
+  transform: translateY(-8px);
+}
