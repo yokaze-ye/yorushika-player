@@ -464,7 +464,10 @@ export function playerInfo(): Record<string, unknown> {
 }
 
 /** 全局媒体键/耳机按键的统一入口（主进程 globalShortcut → preload 事件 → 这里）。 */
-export function handleExternalMediaKey(action: 'playpause' | 'next' | 'prev' | 'stop'): void {
+let lastNonZeroVolume = player.volume > 0 ? player.volume : 0.7;
+export function handleExternalMediaKey(
+  action: 'playpause' | 'next' | 'prev' | 'stop' | 'volumeup' | 'volumedown' | 'volumemute',
+): void {
   if (action === 'playpause') {
     if (player.title || player.cdMode) togglePlay();
     return;
@@ -478,6 +481,14 @@ export function handleExternalMediaKey(action: 'playpause' | 'next' | 'prev' | '
     return;
   }
   if (action === 'stop' && player.playing) togglePlay();
+  else if (action === 'volumeup') setVolume(Math.min(1, player.volume + 0.05));
+  else if (action === 'volumedown') setVolume(Math.max(0, player.volume - 0.05));
+  else if (action === 'volumemute') {
+    if (player.volume > 0) {
+      lastNonZeroVolume = player.volume;
+      setVolume(0);
+    } else setVolume(lastNonZeroVolume || 0.7);
+  }
 }
 
 /** 按秒跳转（调试 / 测试用） */

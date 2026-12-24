@@ -507,24 +507,15 @@ function positionCurrentLyricOnOpen(): void {
   lyricPositioned = true;
   scrollCurrentLine(idx, 'auto');
 }
-watch(activeLine, async (idx) => {
-  if (idx < 0) return;
-  await nextTick();
-  const box = lyricsEl.value;
-  if (!box) return;
-  if (!lyricPositioned) {
-    lyricPositioned = true;
-    scrollCurrentLine(idx, 'auto');
-    return;
-  }
-  const el = box.children[idx] as HTMLElement | undefined;
-  if (!el) return;
-  const top = el.offsetTop;
-  const bottom = top + el.offsetHeight;
-  const viewTop = box.scrollTop;
-  const viewBottom = viewTop + box.clientHeight;
-  if (top < viewTop + 80 || bottom > viewBottom - 80) scrollCurrentLine(idx, 'smooth');
-});
+// 只在进入歌词页时定位一次；之后用户自己滚动/阅读，不再自动跟随。
+watch(
+  () => lines.value.length,
+  async (n) => {
+    if (!n || lyricPositioned) return;
+    await nextTick();
+    positionCurrentLyricOnOpen();
+  },
+);
 </script>
 
 <template>

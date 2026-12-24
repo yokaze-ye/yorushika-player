@@ -37,7 +37,7 @@ export function parseLrc(lrc: string): Array<{ t: number; text: string }> {
     const stamps = [...line.matchAll(/\[(\d{1,3}):(\d{1,2}(?:\.\d+)?)\]/g)];
     if (!stamps.length) continue;
     const text = line.replace(/\[[^\]]*\]/g, '').trim();
-    if (!text || isCredit(text)) continue;
+    if (!text || isCredit(text) || /^[.…・。\s]+$/.test(text)) continue;
     for (const m of stamps) {
       const t = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
       out.push({ t, text });

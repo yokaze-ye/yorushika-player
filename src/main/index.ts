@@ -88,6 +88,9 @@ async function bootstrap(): Promise<void> {
     ['MediaNextTrack', 'next'],
     ['MediaPreviousTrack', 'prev'],
     ['MediaStop', 'stop'],
+    ['VolumeUp', 'volumeup'],
+    ['VolumeDown', 'volumedown'],
+    ['VolumeMute', 'volumemute'],
   ] as const;
   for (const [accelerator, action] of mediaKeyMap) {
     try {
