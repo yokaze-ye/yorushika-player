@@ -20,6 +20,7 @@ import {
   seekToTime,
   setCaptionColor,
   togglePlay,
+  handleExternalMediaKey,
 } from './lib/store';
 import './styles/app.css';
 import './styles/electron-shell.css';
@@ -47,5 +48,6 @@ if (window.yoru) {
     removeFromQueue,
     beginSeek,
     endSeek,
+    mediaKey: handleExternalMediaKey,
   };
 }

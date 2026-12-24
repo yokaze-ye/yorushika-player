@@ -59,6 +59,13 @@ export interface HostInfo {
   productName: string;
 }
 
+export const MEDIA_KEY_ACTIONS = ['playpause', 'next', 'prev', 'stop'] as const;
+export type MediaKeyAction = (typeof MEDIA_KEY_ACTIONS)[number];
+
+export function isMediaKeyAction(value: unknown): value is MediaKeyAction {
+  return typeof value === 'string' && (MEDIA_KEY_ACTIONS as readonly string[]).includes(value);
+}
+
 export interface YoruBridge {
   apiBase: string;
   platform: string;
@@ -66,4 +73,6 @@ export interface YoruBridge {
   call<T = unknown>(channel: JsbChannel, payload?: unknown): Promise<JsbResponse<T>>;
   /** 拖入的 File → 磁盘路径（空字符串表示拿不到） */
   pathForFile(file: unknown): string;
+  /** 订阅主进程全局媒体键（耳机/键盘上的播放、上一首、下一首等）；返回取消订阅函数 */
+  onMediaKey(handler: (action: MediaKeyAction) => void): () => void;
 }

@@ -5,6 +5,8 @@ import { api, type FuriganaSeg, type LyricLine } from '../lib/api';
 import { t } from '../lib/i18n';
 import {
   autoTimingForDuration,
+  estimatePlaybackTime,
+  findActiveLyricIndex,
   formatOffset,
   IDENTITY_TIMING,
   mapLyricTime,
@@ -127,7 +129,8 @@ async function loadLyrics(title: string): Promise<void> {
     return;
   }
   try {
-    const r = await api.lyrics(title, duration);
+    const hint = player.online && player.duration > 0 ? player.duration : undefined;
+    const r = await api.lyrics(title, duration, hint);
     if (seq !== lyricsSeq || player.title !== title) return;
     lines.value = r.lines ?? [];
     refDuration.value = Number(r.refDuration) || 0;
@@ -189,20 +192,25 @@ watch(
 );
 
 watch(
-  () => [player.current, timing.value] as const,
-  ([t]) => {
+  () => player.current,
+  (t) => {
     // 彩蛋和歌词无关：没有歌词的歌（比如换一台机器）也必须能触发
     checkTimedEgg(t);
-    if (!lines.value.length) return;
-    // 歌词时间 → 当前音源时间（在线音源缩放/偏移、以后 CD 的分段锚点都在这里统一生效）
-    const mapped = mapLyricTime(t, timing.value);
-    let idx = -1;
-    for (let i = 0; i < lines.value.length; i++) {
-      if (mapped >= lines.value[i].t) idx = i;
-      else break;
-    }
-    activeLine.value = idx;
   },
+);
+
+function activeIndexAt(audioTime: number): number {
+  // 歌词时间 → 当前音源时间（在线音源缩放/偏移、CD 分段锚点都在这里统一生效）
+  return findActiveLyricIndex(lines.value, mapLyricTime(audioTime, timing.value));
+}
+
+watch(
+  () => [player.current, timing.value, lines.value] as const,
+  ([current]) => {
+    const idx = activeIndexAt(current);
+    if (idx !== activeLine.value) activeLine.value = idx;
+  },
+  { immediate: true },
 );
 
 /* ---------------- 彩蛋注册表（与旧版一致：按曲名 NFKC 精确匹配） ---------------- */
@@ -408,9 +416,12 @@ function replay(): void {
 onMounted(() => {
   enter();
   document.body.classList.add('is-nowplaying');
+  // 打开时立即跳到当前正在唱的那句（暂停状态下也生效，不等下一次 timeupdate）。
+  void nextTick(() => positionCurrentLyricOnOpen());
 });
 
 onBeforeUnmount(() => {
+  window.cancelAnimationFrame(lyricFrame);
   leave();
   document.body.classList.remove('is-nowplaying');
 });
@@ -456,19 +467,63 @@ const pct = computed(() => {
   return player.duration ? (player.current / player.duration) * 100 : 0;
 });
 
-/* 当前唱到哪句：高亮 + 需要时才滚到中间（第一句不硬滚，避免假名被顶部裁掉） */
-watch(activeLine, (idx) => {
+/* 帧级歌词时钟：timeupdate 提供真实锚点，rAF 只做1.2秒以内的平滑外推，每次更新自动纠偏。 */
+let lyricFrame = 0;
+let anchorPosition = Number.NaN;
+let anchorAt = 0;
+let anchorPlaying = false;
+function lyricTick(now: number): void {
+  const playing = player.playing && !seeking.value;
+  if (anchorPosition !== player.current || anchorPlaying !== playing) {
+    anchorPosition = player.current;
+    anchorAt = now;
+    anchorPlaying = playing;
+  }
+  const estimated = estimatePlaybackTime(
+    { position: anchorPosition, at: anchorAt, playing, rate: 1, duration: player.duration },
+    now,
+  );
+  const idx = activeIndexAt(estimated);
+  if (idx !== activeLine.value) activeLine.value = idx;
+  lyricFrame = window.requestAnimationFrame(lyricTick);
+}
+window.requestAnimationFrame(lyricTick);
+
+/* 当前唱到哪句：打开后首次定位用瞬时跳转；之后只在本句快离开视区时才平滑滚到中间。 */
+let lyricPositioned = false;
+function scrollCurrentLine(idx: number, behavior: ScrollBehavior): void {
   const box = lyricsEl.value;
   if (idx < 0 || !box) return;
+  const el = box.children[idx] as HTMLElement | undefined;
+  if (!el) return;
+  const maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
+  const target = Math.max(0, Math.min(maxTop, el.offsetTop - (box.clientHeight - el.offsetHeight) / 2));
+  box.scrollTo({ top: target, behavior });
+}
+function positionCurrentLyricOnOpen(): void {
+  const idx = activeIndexAt(player.current);
+  if (idx < 0) return;
+  if (idx !== activeLine.value) activeLine.value = idx;
+  lyricPositioned = true;
+  scrollCurrentLine(idx, 'auto');
+}
+watch(activeLine, async (idx) => {
+  if (idx < 0) return;
+  await nextTick();
+  const box = lyricsEl.value;
+  if (!box) return;
+  if (!lyricPositioned) {
+    lyricPositioned = true;
+    scrollCurrentLine(idx, 'auto');
+    return;
+  }
   const el = box.children[idx] as HTMLElement | undefined;
   if (!el) return;
   const top = el.offsetTop;
   const bottom = top + el.offsetHeight;
   const viewTop = box.scrollTop;
   const viewBottom = viewTop + box.clientHeight;
-  if (top < viewTop + 80 || bottom > viewBottom - 80) {
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-  }
+  if (top < viewTop + 80 || bottom > viewBottom - 80) scrollCurrentLine(idx, 'smooth');
 });
 </script>
 

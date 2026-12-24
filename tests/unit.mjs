@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import { defaultState, parsePersistedState } from '../src/common/state.ts';
 import { redactLog } from '../src/common/log-redact.ts';
 import { fail } from '../src/common/result.ts';
-import { autoTimingForDuration, mapLyricTime, normalizeTiming } from '../src/render/lib/lyricTiming.ts';
+import { autoTimingForDuration, estimatePlaybackTime, findActiveLyricIndex, mapLyricTime, normalizeTiming } from '../src/render/lib/lyricTiming.ts';
 import { Matcher, cleanName, nameCandidates, leadingTrackNumber, normKey, score } from '../src/main/modules/library/match.ts';
 import crypto from 'node:crypto';
 import { signUpdateManifest, verifyUpdateManifest } from '../build/update-manifest.mjs';
-import { durationMatches, isCredit, isInstrumentalNotice, normKey as lyricNormKey, parseLrc } from '../src/common/lyrics.ts';
+import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseLrc } from '../src/common/lyrics.ts';
 import { rankBiliCandidates } from '../src/common/bili-rank.ts';
 import { compareVersions, evaluateUpdate } from '../src/common/update.ts';
 
@@ -63,6 +63,16 @@ test('lyricTiming: scale/offset/anchors/自动适配', () => {
   assert.equal(autoTimingForDuration(200, 260).mode, 'duration');
   assert.equal(autoTimingForDuration(200, 201).mode, 'identity');
   assert.equal(autoTimingForDuration(20, 200).mode, 'identity');
+  assert.equal(estimatePlaybackTime({ position: 10, at: 1000, playing: true }, 1250), 10.25);
+  assert.equal(estimatePlaybackTime({ position: 10, at: 1000, playing: false }, 5000), 10);
+  assert.equal(estimatePlaybackTime({ position: 10, at: 1000, playing: true }, 9000), 11.2);
+  assert.equal(estimatePlaybackTime({ position: 10, at: 1000, playing: true, duration: 11 }, 9000), 11);
+  const lrc = [{ t: 0 }, { t: 1.2 }, { t: 2.4 }, { t: 3.3 }];
+  assert.equal(findActiveLyricIndex(lrc, -1), -1);
+  assert.equal(findActiveLyricIndex(lrc, 0), 0);
+  assert.equal(findActiveLyricIndex(lrc, 2.399), 1);
+  assert.equal(findActiveLyricIndex(lrc, 2.4), 2);
+  assert.equal(findActiveLyricIndex(lrc, 99), 3);
 });
 
 test('matcher: 归一化/曲序/候选/打分', () => {
@@ -111,6 +121,8 @@ test('歌词匹配：时长容差/纯音乐占位/规范化', () => {
   assert.equal(isInstrumentalNotice([{ text: '雨が降った' }, { text: '花が散った' }]), false);
   assert.equal(isInstrumentalNotice([{ text: '纯音乐' }, { text: 'a' }, { text: 'b' }, { text: 'c' }]), false);
   assert.equal(lyricNormKey(' ＡＢＣ　歌 '), 'abc歌');
+  assert.equal(lyricTitleKey(' 憂、燦々！ '), '憂燦々');
+  assert.equal(lyricTitleKey('A・B / C'), 'abc');
 });
 
 test('Bili 候选评分: 高置信才自动选、可疑标题扣分、并列不自动选、上限', () => {

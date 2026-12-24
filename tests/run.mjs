@@ -381,6 +381,22 @@ add('lyrics', '歌词：当前句放大加粗', async (cdp) => {
   assert(Number(fw) >= 700, '高亮行应加粗，实际 ' + fw);
 });
 
+add('lyrics', '歌词：暂停时重新打开也立即定位当前句', async (cdp) => {
+  await cdp.eval(`document.querySelector('.np-back')?.click()`);
+  await sleep(200);
+  await cdp.eval(`(()=>{const y=window.__yoru;if(y.audioInfo().paused===false)y.togglePlay();y.seekToTime(7)})()`);
+  await sleep(350);
+  await cdp.eval(`window.__yoru.openNowPlaying()`);
+  await sleep(220);
+  const got = await cdp.eval(
+    `(()=>{const ls=[...document.querySelectorAll('.nline')];return {n:ls.length,on:ls.findIndex(e=>e.classList.contains('on')),paused:window.__yoru.audioInfo().paused,text:document.querySelector('.nline.on')?.innerText||''}})()`,
+  );
+  assert(got.n >= 30 && got.on >= 0, '暂停打开歌词页应立即高亮当前句：' + JSON.stringify(got));
+  assert(got.paused === true, '此验证应在暂停状态进行');
+  assert(got.text.includes('高架下'), '7 秒处应定位第二句《高架下、藍二乗…》，实际：' + got.text.slice(0, 40));
+  await cdp.eval(`window.__yoru.togglePlay()`);
+});
+
 add('lyrics', '歌词：同名错歌时长不符时不显示，并清掉错误缓存', async (cdp) => {
   const r = await cdp.eval(
     `(async()=>{const b=window.yoru.apiBase;const j=await fetch(b+'/api/lyrics?title='+encodeURIComponent('夜鹿测试同名错歌')+'&duration=93').then(r=>r.json());return {ok:j.ok,n:(j.lines||[]).length}})()`,
@@ -1128,6 +1144,21 @@ add('security', '本地 API：无同源会话 Cookie 一律 403', async (cdp) =>
   eq((await fetch(base + '/api/prefs', { headers: { Origin: 'https://example.invalid' } })).status, 403, '跨源无 Cookie 请求被拒绝');
   eq((await fetch(base + '/api/prefs')).status, 403, '无 Cookie 请求被拒绝');
   eq(await cdp.eval(`fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.status)`), 200, '主窗口同源请求正常');
+});
+
+add('media', '外部媒体键：preload 订阅存在，播放/暂停与切歌可用', async (cdp) => {
+  eq(await cdp.eval(`typeof window.yoru.onMediaKey`), 'function', 'preload 应提供只读媒体键订阅');
+  await cdp.eval(`(async()=>{document.querySelector('.np-back')?.click();await window.__yoru.playTrack('藍二乗',['藍二乗','カトレア'])})()`);
+  await cdp.waitFor(`window.__yoru.audioInfo().time>0.25`, '媒体键测试起播', 12000);
+  eq(await cdp.eval(`window.__yoru.audioInfo().paused`), false, '起播后应在播放');
+  await cdp.eval(`window.__yoru.mediaKey('playpause')`);
+  await cdp.waitFor(`window.__yoru.audioInfo().paused === true`, '媒体键暂停');
+  await cdp.eval(`window.__yoru.mediaKey('playpause')`);
+  await cdp.waitFor(`window.__yoru.audioInfo().paused === false`, '媒体键继续');
+  await cdp.eval(`window.__yoru.mediaKey('next')`);
+  await cdp.waitFor(`window.__yoru.playerInfo().title === 'カトレア'`, '媒体键下一首', 8000);
+  await cdp.eval(`window.__yoru.mediaKey('prev')`);
+  await cdp.waitFor(`window.__yoru.playerInfo().title === '藍二乗'`, '媒体键上一首', 8000);
 });
 
 add('update', '更新检查：GitHub Release 的签名清单（当前无新版）', async (cdp) => {

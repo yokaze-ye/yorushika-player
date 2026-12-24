@@ -14,6 +14,7 @@ import {
   catalog,
   ensureLibraryLoaded,
   hydratePreferences,
+  handleExternalMediaKey,
   importPaths,
   loadLibrary,
   loadAbout,
@@ -269,6 +270,7 @@ function onKeyup(e: KeyboardEvent): void {
 }
 
 let startupUpdateTimer = 0;
+let disposeMediaKeys: (() => void) | undefined;
 onMounted(() => {
   void ensureLibraryLoaded();
   void loadVersion();
@@ -292,10 +294,12 @@ onMounted(() => {
   startupUpdateTimer = window.setTimeout(() => {
     if (navigator.onLine !== false) void checkForUpdates();
   }, 1500);
+  disposeMediaKeys = window.yoru?.onMediaKey?.((action) => handleExternalMediaKey(action));
 });
 
 onBeforeUnmount(() => {
   window.clearTimeout(startupUpdateTimer);
+  disposeMediaKeys?.();
   window.removeEventListener('yoru:open-mv', onOpenMv);
   window.removeEventListener('yoru:open-video', onOpenVideo);
   window.removeEventListener('keydown', onKeydown);

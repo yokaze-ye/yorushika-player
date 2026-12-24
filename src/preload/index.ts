@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { JsbChannel, JsbRequest, JsbResponse, YoruBridge } from '../common/jsb';
+import { isMediaKeyAction, type JsbChannel, type JsbRequest, type JsbResponse, type MediaKeyAction, type YoruBridge } from '../common/jsb';
 
 /**
  * preload：把主进程能力收敛成一个对象挂到 window.yoru。
@@ -37,6 +37,13 @@ const bridge: YoruBridge = {
     } catch {
       return '';
     }
+  },
+  onMediaKey(handler: (action: MediaKeyAction) => void): () => void {
+    const listener = (_event: Electron.IpcRendererEvent, action: unknown): void => {
+      if (isMediaKeyAction(action)) handler(action);
+    };
+    ipcRenderer.on('yoru:media-key', listener);
+    return () => ipcRenderer.removeListener('yoru:media-key', listener);
   },
 };
 

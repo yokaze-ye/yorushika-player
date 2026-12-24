@@ -463,6 +463,23 @@ export function playerInfo(): Record<string, unknown> {
   };
 }
 
+/** 全局媒体键/耳机按键的统一入口（主进程 globalShortcut → preload 事件 → 这里）。 */
+export function handleExternalMediaKey(action: 'playpause' | 'next' | 'prev' | 'stop'): void {
+  if (action === 'playpause') {
+    if (player.title || player.cdMode) togglePlay();
+    return;
+  }
+  if (action === 'next') {
+    nextTrack();
+    return;
+  }
+  if (action === 'prev') {
+    prevTrack();
+    return;
+  }
+  if (action === 'stop' && player.playing) togglePlay();
+}
+
 /** 按秒跳转（调试 / 测试用） */
 export function seekToTime(sec: number): void {
   if (!player.duration) return;

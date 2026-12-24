@@ -58,11 +58,16 @@ export const api = {
     return getText('/api/version');
   },
 
-  async lyrics(title: string, duration?: number): Promise<{ ok: boolean; lines: LyricLine[]; refDuration?: number }> {
+  async lyrics(
+    title: string,
+    duration?: number,
+    hintDuration?: number,
+  ): Promise<{ ok: boolean; lines: LyricLine[]; refDuration?: number }> {
     try {
       const d = duration && duration > 0 ? `&duration=${encodeURIComponent(duration.toFixed(2))}` : '';
+      const hint = hintDuration && hintDuration > 0 ? `&hint=${encodeURIComponent(hintDuration.toFixed(1))}` : '';
       return await getJson<{ ok: boolean; lines: LyricLine[]; refDuration?: number }>(
-        `/api/lyrics?title=${encodeURIComponent(title)}${d}`,
+        `/api/lyrics?title=${encodeURIComponent(title)}${d}${hint}`,
       );
     } catch {
       return { ok: false, lines: [] };

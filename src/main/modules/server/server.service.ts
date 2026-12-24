@@ -11,7 +11,7 @@ import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { LibraryService, type ImportResult } from '../library/library.service';
 import { PreferencesService } from '../preferences/preferences.service';
 import { UpdateService } from '../update/update.service';
-import { durationMatches, isCredit, isInstrumentalNotice, normKey, parseLrc } from '../../../common/lyrics';
+import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey, parseLrc } from '../../../common/lyrics';
 import { FuriganaService, type FuriganaSeg } from '../furigana/furigana.service';
 import { BiliService } from '../bili/bili.service';
 import { CdService } from '../cd/cd.service';
@@ -343,7 +343,11 @@ export class ServerService {
       if (p === '/api/lyrics') {
         const title = q.get('title') ?? '';
         const duration = Number(q.get('duration') ?? '0');
-        return sendJson(res, await this.readLyrics(title, duration > 0 ? duration : undefined));
+        const hint = Number(q.get('hint') ?? '0');
+        return sendJson(
+          res,
+          await this.readLyrics(title, duration > 0 ? duration : undefined, hint > 0 ? hint : undefined),
+        );
       }
 
       if (p === '/api/furigana') {
@@ -576,7 +580,7 @@ export class ServerService {
    * 歌词：先读本地缓存（旧版 C# 下载的，带 BOM 也认），没有就上网易云抓一次并落盘。
    * 抓不到就返回空，页面显示「暂无歌词」，不会一直转。
    */
-  private async readLyrics(title: string, duration?: number): Promise<LyricsResult> {
+  private async readLyrics(title: string, duration?: number, hintDuration?: number): Promise<LyricsResult> {
     if (!title) return { ok: false, lines: [] };
     if (this.isInstrumentalTitle(title)) return { ok: false, lines: [] };
     const localDuration = Number(duration);
@@ -649,7 +653,7 @@ export class ServerService {
       }
 
       try {
-        const fetched = await this.fetchLyricsFromNetease(title, hasDuration ? localDuration : undefined);
+        const fetched = await this.fetchLyricsFromNetease(title, hasDuration ? localDuration : undefined, hintDuration);
         if (fetched.lines.length) {
           try {
             fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -746,6 +750,7 @@ export class ServerService {
     title: string,
     duration?: number,
     timeout = 7000,
+    hintDuration?: number,
   ): Promise<NeteaseSearchSong | null> {
     const q = encodeURIComponent(`${title} ヨルシカ`);
     const search = await this.httpGetJson<{
@@ -754,14 +759,15 @@ export class ServerService {
     const songs = search.result?.songs ?? [];
     if (!songs.length) return null;
 
-    const want = normKey(title);
+    const want = lyricTitleKey(title);
     const isYorushika = (s: NeteaseSearchSong): boolean =>
       (s.artists ?? []).some((a) => String(a.name ?? '').includes('ヨルシカ'));
+    const exact = songs.filter((s) => lyricTitleKey(String(s.name ?? '')) === want);
+    const yoruExact = exact.filter(isYorushika);
     const localDuration = Number(duration);
     if (Number.isFinite(localDuration) && localDuration > 0) {
       return (
-        songs
-        .filter((s) => normKey(String(s.name ?? '')) === want && isYorushika(s))
+        (yoruExact.length ? yoruExact : exact)
         .filter((s) => durationMatches(localDuration, Number(s.duration) / 1000))
         .sort(
           (a, b) =>
@@ -769,17 +775,24 @@ export class ServerService {
         )[0] ?? null
       );
     }
-    return (
-      songs.find((s) => normKey(String(s.name ?? '')) === want) ??
-      songs.find((s) => isYorushika(s)) ??
-      songs[0] ??
-      null
-    );
+    // 在线音源不硬拒绝不同时长：同名候选中优先 Yorushika，再选时长最接近视频的那条；
+    // 绝不回退到「任意 Yorushika 歌」或「搜索第一首」，避免把别的歌词配过来。
+    const hint = Number(hintDuration);
+    if (Number.isFinite(hint) && hint > 0) {
+      const pool = yoruExact.length ? yoruExact : exact;
+      return (
+        pool.sort(
+          (a, b) =>
+            Math.abs(Number(a.duration) / 1000 - hint) - Math.abs(Number(b.duration) / 1000 - hint),
+        )[0] ?? null
+      );
+    }
+    return yoruExact[0] ?? exact[0] ?? null;
   }
 
   /** 对齐旧版 C# 的抓取逻辑：搜「曲名 + ヨルシカ」→ 取歌词 → 按时间合并中文翻译 */
-  private async fetchLyricsFromNetease(title: string, duration?: number): Promise<LyricsResult> {
-    const chosen = await this.searchNeteaseSong(title, duration);
+  private async fetchLyricsFromNetease(title: string, duration?: number, hintDuration?: number): Promise<LyricsResult> {
+    const chosen = await this.searchNeteaseSong(title, duration, 7000, hintDuration);
     if (!chosen) return { ok: false, lines: [] };
     const id = chosen.id;
     const durationMs = Number(chosen.duration);

@@ -2,6 +2,11 @@ export function normKey(value: string): string {
   return String(value).normalize('NFKC').toLowerCase().replace(/[\s\u3000]/g, '');
 }
 
+/** 歌词搜索用标题键：在 normKey 基础上忽略标点/符号，避免标点差异导致找不到同名歌。 */
+export function lyricTitleKey(value: string): string {
+  return normKey(value).replace(/[\p{P}\p{S}]/gu, '');
+}
+
 /** 本地文件时长与网易云参考时长是否属于同一版本。允许几秒误差（静音、编码延迟），但拒绝同名错歌。 */
 export function durationMatches(durationSec: number, refSec: number): boolean {
   const d = Number(durationSec);

@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 import 'reflect-metadata';
-import { app as electronApp, dialog } from 'electron';
+import { app as electronApp, dialog, globalShortcut } from 'electron';
 import path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
@@ -30,6 +30,9 @@ async function bootstrap(): Promise<void> {
   const early = resolvePaths();
   electronApp.setPath('userData', early.chromiumDir);
   electronApp.setPath('sessionData', early.chromiumDir);
+
+  // Linux/Wayland 的全局媒体键需要通过 XDG GlobalShortcuts portal 注册。
+  if (process.platform === 'linux') electronApp.commandLine.appendSwitch('enable-features', 'GlobalShortcutsPortal');
 
   if (process.env.YORUSHIKA_ELECTRON_DEBUG_PORT) {
     electronApp.commandLine.appendSwitch('remote-debugging-port', String(process.env.YORUSHIKA_ELECTRON_DEBUG_PORT));
@@ -77,7 +80,25 @@ async function bootstrap(): Promise<void> {
 
   // 开屏动画：先亮眼睛（透明浮层），主窗口在它下面悄悄加载，播完再淡出显示主窗口
   const splash = process.env.YORU_NO_SPLASH === '1' ? null : windows.createSplash();
-  windows.create({ url, apiBase });
+  const mainWindow = windows.create({ url, apiBase });
+
+  // 全局媒体键：窗口不在前台也能控制当前播放。注册失败只警告，不影响启动。
+  const mediaKeyMap = [
+    ['MediaPlayPause', 'playpause'],
+    ['MediaNextTrack', 'next'],
+    ['MediaPreviousTrack', 'prev'],
+    ['MediaStop', 'stop'],
+  ] as const;
+  for (const [accelerator, action] of mediaKeyMap) {
+    try {
+      const ok = globalShortcut.register(accelerator, () => {
+        if (!mainWindow.isDestroyed()) mainWindow.webContents.send('yoru:media-key', action);
+      });
+      if (!ok) log.warn(`全局媒体键注册失败（可能被其他程序占用）：${accelerator}`);
+    } catch (e) {
+      log.warn(`全局媒体键注册异常 ${accelerator}：${(e as Error).message}`);
+    }
+  }
 
   await windows.waitForMainReady();
   await windows.finishSplash(splash);
@@ -94,6 +115,11 @@ async function bootstrap(): Promise<void> {
     server.stop();
   });
   electronApp.on('will-quit', () => {
+    try {
+      globalShortcut.unregisterAll();
+    } catch {
+      /* 忽略退出清理异常 */
+    }
     // 退出时清掉在线音频缓存（歌曲下载缓存）和半截 .part；
     // 登录态（Chromium 配置/cookie）、歌词/时间轴缓存和 B 站视频映射（map.json）保留
     try {

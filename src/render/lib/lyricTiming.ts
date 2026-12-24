@@ -106,3 +106,38 @@ export function formatOffset(offset: number | undefined): string {
   const r = Math.round(o * 10) / 10;
   return `${r >= 0 ? '+' : ''}${r.toFixed(1)}s`;
 }
+
+/**
+ * 在两次真实音频 timeupdate 之间做短时外推，让高亮按帧推进而不是每 ~250ms 跳一下。
+ * 每次 timeupdate/seek/暂停都会重置 anchor；最多外推 maxExtrapolationMs，避免后台节流后跑飞。
+ */
+export function estimatePlaybackTime(
+  anchor: { position: number; at: number; playing: boolean; rate?: number; duration?: number },
+  now: number,
+  maxExtrapolationMs = 1200,
+): number {
+  const pos = Number.isFinite(anchor.position) ? Math.max(0, anchor.position) : 0;
+  if (!anchor.playing) return pos;
+  const elapsed = Math.max(0, Math.min(maxExtrapolationMs, Number(now) - Number(anchor.at)));
+  const rate = Number.isFinite(anchor.rate) && anchor.rate! > 0 ? anchor.rate! : 1;
+  let out = pos + (elapsed / 1000) * rate;
+  if (Number.isFinite(anchor.duration) && anchor.duration! > 0) out = Math.min(out, anchor.duration!);
+  return out;
+}
+
+/** 按 LRC 起点时间（秒）二分查找当前高亮行；越过最后一项仍返回最后一行。 */
+export function findActiveLyricIndex(lines: ReadonlyArray<{ t: number }>, audioTime: number): number {
+  let lo = 0;
+  let hi = lines.length - 1;
+  let idx = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (lines[mid].t <= audioTime) {
+      idx = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return idx;
+}
