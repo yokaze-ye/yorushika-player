@@ -39,7 +39,6 @@ const sub = computed(() => (album.value ? album.value.title : t('player.single')
 /* ---------------- 歌词 ---------------- */
 const lines = ref<LyricLine[]>([]);
 const activeLine = ref(-1);
-const lyricNow = ref(0);
 const lyricsLoading = ref(false);
 /** 歌词对应的录音室版本时长（秒，来自网易云搜索结果） */
 const refDuration = ref(0);
@@ -210,7 +209,6 @@ watch(
   ([current]) => {
     const idx = activeIndexAt(current);
     if (idx !== activeLine.value) activeLine.value = idx;
-    lyricNow.value = current;
   },
   { immediate: true },
 );
@@ -487,7 +485,6 @@ function lyricTick(now: number): void {
   );
   const idx = activeIndexAt(estimated);
   if (idx !== activeLine.value) activeLine.value = idx;
-  lyricNow.value = estimated;
   lyricFrame = window.requestAnimationFrame(lyricTick);
 }
 window.requestAnimationFrame(lyricTick);
@@ -575,14 +572,6 @@ watch(activeLine, (idx) => {
               <ruby v-if="seg.r">{{ seg.s }}<rt>{{ seg.r }}</rt></ruby>
               <template v-else>{{ seg.s }}</template>
             </template>
-          </template>
-          <template v-else-if="l.words?.length">
-            <span
-              v-for="(w, k) in l.words"
-              :key="k"
-              class="wseg"
-              :class="{ sung: i === activeLine && lyricNow >= mapLyricTime(w.t, timing) }"
-            >{{ w.text }}</span>
           </template>
           <template v-else>{{ l.text }}</template>
         </div>

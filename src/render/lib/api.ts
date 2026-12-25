@@ -21,8 +21,6 @@ export interface LyricLine {
   t: number;
   text: string;
   tr?: string;
-  /** Enhanced LRC 的行内字/词时间；没有时退回行级高亮 */
-  words?: Array<{ t: number; end?: number; text: string }>;
 }
 
 export interface FuriganaSeg {
