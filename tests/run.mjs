@@ -87,6 +87,12 @@ function makeFixture() {
 
   for (const t of TRACKS) writeSilentWav(path.join(music, `${t.title} - ヨルシカ.wav`), t.seconds);
   fs.writeFileSync(path.join(dataDir, 'folder.txt'), music, 'utf8');
+  // UI 文案断言默认按中文写；固定夹具语言，避免英文/日文系统的 CI runner 因系统语言不同而误报。
+  fs.writeFileSync(
+    path.join(dataDir, 'prefs.json'),
+    JSON.stringify({ lang: 'zh', biliSource: false, biliMode: 'mix', cdEngine: 'mci', autoUpdateCheck: true }, null, 2),
+    'utf8',
+  );
 
   // 模拟「以前拖进来过、后来扫描又匹配到别处」的重复文件：不应再出现在未识别列表
   fs.mkdirSync(path.join(dataDir, 'library'), { recursive: true });
