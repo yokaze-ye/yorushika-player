@@ -65,6 +65,8 @@ function windowControl(channel: 'window.minimize' | 'window.toggleMaximize' | 'w
 
 /** 通用视频弹窗：MV / LIVE 都走它；t 是起播秒数（B 站 iframe 的 t 参数） */
 const modal = reactive({ open: false, bvid: '', page: 1, t: 0, title: '', external: false });
+let mvFrameActiveSince = 0;
+let mvExternalOpenedAt = 0;
 const videoSrc = computed(() => {
   if (!modal.bvid || modal.external) return '';
   const t = modal.t > 0 ? `&t=${modal.t}` : '';
@@ -80,6 +82,7 @@ function openVideo(bvid: string, title: string, t = 0, page = 1): void {
   modal.page = page;
   modal.t = Math.max(0, Math.floor(t));
   modal.external = false;
+  mvFrameActiveSince = 0;
   modal.open = true;
 }
 
@@ -95,17 +98,38 @@ function closeMv(): void {
   modal.title = '';
   modal.t = 0;
   modal.external = false;
+  mvFrameActiveSince = 0;
+  mvExternalOpenedAt = 0;
 }
 
 /** 在系统浏览器打开 MV 时卸载内部 iframe，避免应用内视频继续播放出声。 */
 function openMvExternal(e?: MouseEvent): void {
   if (!modal.bvid) return;
   const url = `https://www.bilibili.com/video/${modal.bvid}?p=${modal.page}`;
+  if (!modal.external && mvFrameActiveSince) {
+    modal.t += Math.max(0, Math.floor((Date.now() - mvFrameActiveSince) / 1000));
+  }
   modal.external = true;
+  mvExternalOpenedAt = Date.now();
+  mvFrameActiveSince = 0;
   if (window.yoru) {
     e?.preventDefault();
     void window.yoru.call('shell.openExternal', url);
   }
+}
+
+function onMvFrameLoad(): void {
+  if (modal.open && !modal.external && !mvFrameActiveSince) mvFrameActiveSince = Date.now();
+}
+
+/** 从外部浏览器切回软件时，自动恢复内部 MV（从估算的进度继续）。 */
+function resumeMvAfterExternal(): void {
+  if (!modal.open || !modal.external || Date.now() - mvExternalOpenedAt < 600) return;
+  modal.external = false;
+  mvFrameActiveSince = 0;
+}
+function onVisibilityForMv(): void {
+  if (document.visibilityState === 'visible') resumeMvAfterExternal();
 }
 
 function onOpenMv(e: Event): void {
@@ -303,6 +327,8 @@ onMounted(() => {
   window.addEventListener('drop', onDrop);
   window.addEventListener('dragend', resetDrag);
   window.addEventListener('blur', resetDrag);
+  window.addEventListener('focus', resumeMvAfterExternal);
+  document.addEventListener('visibilitychange', onVisibilityForMv);
   // 启动后稍等界面稳定再静默检查更新；不阻塞启动，失败也不会打扰用户。
   startupUpdateTimer = window.setTimeout(() => {
     if (navigator.onLine !== false) void checkForUpdates();
@@ -323,6 +349,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('drop', onDrop);
   window.removeEventListener('dragend', resetDrag);
   window.removeEventListener('blur', resetDrag);
+  window.removeEventListener('focus', resumeMvAfterExternal);
+  document.removeEventListener('visibilitychange', onVisibilityForMv);
 });
 </script>
 
@@ -444,6 +472,7 @@ onBeforeUnmount(() => {
           sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
           scrolling="no"
           frameborder="0"
+          @load="onMvFrameLoad"
         />
         <div v-else-if="modal.external" class="mv-external-note">{{ t('modal.externalPaused') }}</div>
       </div>
