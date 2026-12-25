@@ -235,6 +235,7 @@ const updateState = computed(() => {
             {{ t('update.open') }}
           </button>
         </div>
+        <div class="about-update-note">{{ t('update.githubNote') }}</div>
       </div>
 
       <div class="settings-ver">{{ versionText }}</div>

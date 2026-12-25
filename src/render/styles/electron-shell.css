@@ -837,3 +837,10 @@ body.is-fullscreen .frame {
   opacity: 0;
   transform: translateY(-8px);
 }
+
+.about-update-note {
+  padding: 0 20px 12px;
+  font-size: 9.5px;
+  line-height: 1.75;
+  color: var(--dim);
+}

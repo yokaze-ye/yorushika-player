@@ -20,43 +20,6 @@ export class UpdateService {
 
   async check(): Promise<UpdateCheckResult> {
     const currentVersion = this.version.version;
-    let pub = '';
-    try {
-      pub = fs.readFileSync(path.join(this.paths.resourcesDir, 'update-public.pem'), 'utf8');
-    } catch {
-      return { ok: false, currentVersion, error: 'update-public-key-missing' };
-    }
-    let mirrorNotAvailable: UpdateCheckResult | null = null;
-    for (const mirrorUrl of this.mirrorUrls()) {
-      try {
-        const raw = await this.getText(mirrorUrl, 256 * 1024, 10000);
-        const manifest = JSON.parse(raw) as UpdateManifest;
-        const evaluated = evaluateUpdate(manifest, currentVersion, pub);
-        if (!evaluated.ok) {
-          this.log.warn(`镜像更新清单验签/校验不通过，回退 GitHub（${evaluated.error || 'unknown'}）`);
-          continue;
-        }
-        const result: UpdateCheckResult = {
-          ok: true,
-          available: !!evaluated.available,
-          currentVersion,
-          latestVersion: String(manifest.version),
-          notes: String(manifest.notes || '').slice(0, 4000),
-          publishedAt: manifest.publishedAt || '',
-          downloadUrl: manifest.url,
-          sha256: manifest.sha256,
-          size: manifest.size,
-          ...(evaluated.error ? { error: evaluated.error } : {}),
-        };
-        if (result.available) {
-          this.log.info(`更新检查（镜像）：当前 ${currentVersion}，远端 ${manifest.version}，可用更新=true`);
-          return result;
-        }
-        if (!mirrorNotAvailable) mirrorNotAvailable = result;
-      } catch (e) {
-        this.log.warn('镜像更新检查失败，回退 GitHub：' + (e as Error).message);
-      }
-    }
     try {
       const relRaw = await this.getText(RELEASES_API, 2 * 1024 * 1024, 12000);
       const rel = JSON.parse(relRaw) as {
@@ -72,6 +35,13 @@ export class UpdateService {
       if (!asset?.browser_download_url) return { ok: false, currentVersion, error: 'release-has-no-update-manifest' };
       const manifestRaw = await this.getText(asset.browser_download_url, 256 * 1024, 12000);
       const manifest = JSON.parse(manifestRaw) as UpdateManifest;
+      const keyPath = path.join(this.paths.resourcesDir, 'update-public.pem');
+      let pub = '';
+      try {
+        pub = fs.readFileSync(keyPath, 'utf8');
+      } catch {
+        return { ok: false, currentVersion, error: 'update-public-key-missing' };
+      }
       const evaluated = evaluateUpdate(manifest, currentVersion, pub);
       if (!evaluated.ok) {
         this.log.warn(`更新检查失败：远程清单验签/校验不通过（${evaluated.error || 'unknown'}）`);
@@ -93,24 +63,9 @@ export class UpdateService {
       };
     } catch (e) {
       const err = e as Error & { status?: number };
-      if (mirrorNotAvailable) return mirrorNotAvailable;
       if (err.status === 404) return { ok: true, available: false, currentVersion, error: 'no-release' };
       this.log.warn('更新检查失败：' + err.message);
       return { ok: false, currentVersion, error: err.message };
-    }
-  }
-
-  /** resources/update-mirror.json 可选配置：镜像清单 URL 列表；不填就只走 GitHub。 */
-  private mirrorUrls(): string[] {
-    try {
-      const cfg = JSON.parse(
-        fs.readFileSync(path.join(this.paths.resourcesDir, 'update-mirror.json'), 'utf8'),
-      ) as { manifestUrls?: unknown };
-      return (Array.isArray(cfg.manifestUrls) ? cfg.manifestUrls : []).filter(
-        (u): u is string => typeof u === 'string' && /^https:\/\//.test(u),
-      );
-    } catch {
-      return [];
     }
   }
 
