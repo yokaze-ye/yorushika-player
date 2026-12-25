@@ -48,7 +48,8 @@ pnpm run build
 - 1.2.1 zip 已完成 SHA-256、Ed25519 和 `update.json` 验签；压缩包内无调试钩子、无私钥；发布门禁通过
 - `verify-release.mjs` 改为使用随仓库固定公钥；用临时伪造公钥/签名清单测试时已被拒绝
 - Linux x64 实际 tar.gz 解压产物在 WSL2 Ubuntu 24.04 + WSLg 通过冒烟测试：启动、6 个导航（隐藏 CD）、曲库扫描、WAV 播放、歌词/注音、设置、外链白名单、自动更新偏好
-- GitHub Release 的 11 个资产已全部下载回查：与本地 SHA-256 逐文件一致；Windows zip 固定公钥验签、update.json 验签与哈希匹配；Linux tar 与合并包校验文件匹配
+- GitHub Release 的 11 个版本化发布资产已全部下载回查：与本地 SHA-256 逐文件一致；Windows zip 固定公钥验签、update.json 验签与哈希匹配；Linux tar 与合并包校验文件匹配
+- README 增加动态版本 / CI / 许可证 / 平台 / 技术栈徽章、Windows 与 Linux 一键下载按钮；Release 增加 `yorushika-player-windows-x64.zip`、`yorushika-player-linux-x64.tar.gz` 两个固定名称 latest 别名及校验文件（共 15 个资产），`releases/latest/download/...` 已验证直接返回 200 与正确字节数
 - GitHub Actions `ci` 在 `e8904b4` 上通过：类型检查、单测、测试构建、离线 E2E、生产构建；此前两次失败分别为 Electron 运行时未下载与英文 runner 文案差异，均已修复
 - 联网回归中 B 站偶发 412 风控；客户端会刷新匿名凭据重试或使用本地快照
 

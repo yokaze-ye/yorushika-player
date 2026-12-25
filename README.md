@@ -1,20 +1,54 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="src/render/public/logo-full-white.png">
+  <img src="src/render/public/logo-full-black.png" alt="Yorushika Player" width="280">
+</picture>
+
 # Yorushika Player（夜鹿播放器）
 
-一个 Windows 便携版ヨルシカ（夜鹿）专属桌面播放器：本地曲库、动态歌词、平假名学习模式、
-LIVE 逐首时间轴、MV、两个播放彩蛋。Electron + NestJS + Vue 3。
+**把夏天写进夜色里，再唱一首不结束的歌。**
 
-- 作者：**时雨丸子**
-- 许可证：MIT（见 [LICENSE](LICENSE)）
-- 版本：见 `package.json` 与程序「设置 → 关于」
-- 说明：粉丝作品，不包含任何受版权保护的音频/视频文件。
+本地优先的ヨルシカ桌面播放器 · Windows / Linux · Electron · NestJS · Vue 3
 
-## 截图
+[![最新版本](https://img.shields.io/github/v/release/Yokaze-ye/yorushika-player?style=for-the-badge&label=%E6%9C%80%E6%96%B0%E7%89%88&color=1f6feb&logo=github)](https://github.com/Yokaze-ye/yorushika-player/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/Yokaze-ye/yorushika-player/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Yokaze-ye/yorushika-player/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge)](LICENSE)
+[![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-555555?style=for-the-badge&logo=windows&logoColor=white)](#下载)
+[![built with](https://img.shields.io/badge/built%20with-Electron%20%7C%20Vue%203%20%7C%20NestJS-ea7a20?style=for-the-badge&logo=electron&logoColor=white)](#开发)
 
-![主页](docs/screenshots/home.png)
+<br>
 
-![播放页与动态歌词](docs/screenshots/nowplaying.png)
+[![下载 Windows 最新版](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Windows%20x64%20%E6%9C%80%E6%96%B0%E7%89%88-2ea44f?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Yokaze-ye/yorushika-player/releases/latest/download/yorushika-player-windows-x64.zip)
+[![下载 Linux 最新版](https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-Linux%20x64%20%E6%9C%80%E6%96%B0%E7%89%88-e67e22?style=for-the-badge&logo=linux&logoColor=white)](https://github.com/Yokaze-ye/yorushika-player/releases/latest/download/yorushika-player-linux-x64.tar.gz)
 
-![平假名学习模式](docs/screenshots/furigana.png)
+[全部版本与校验文件](https://github.com/Yokaze-ye/yorushika-player/releases) · [更新日志](CHANGELOG.md)
+
+</div>
+
+> 作者：**时雨丸子** · 许可证：MIT（见 [LICENSE](LICENSE)） · 版本：以最新 Release 和程序「设置 → 关于」为准。
+> 粉丝作品，不包含任何受版权保护的音频/视频文件。
+
+## 下载
+
+| 平台 | 一键下载 | 说明 |
+| --- | --- | --- |
+| **Windows x64** | [下载最新版 ZIP](https://github.com/Yokaze-ye/yorushika-player/releases/latest/download/yorushika-player-windows-x64.zip) | Windows 10/11 便携版，解压即用 |
+| **Linux x64（实验）** | [下载最新版 tar.gz](https://github.com/Yokaze-ye/yorushika-player/releases/latest/download/yorushika-player-linux-x64.tar.gz) | 已在 WSL2 Ubuntu 24.04 + WSLg 通过生产包冒烟测试；其他发行版依赖与注意事项见包内 `README-linux.txt` |
+| **全部版本** | [GitHub Releases](https://github.com/Yokaze-ye/yorushika-player/releases) | 版本化压缩包、Windows+Linux 合并包、SBOM、SHA-256 与 Ed25519 清单 |
+
+顶部下载按钮使用 GitHub 的 `releases/latest/download/<固定文件名>`，文件名不带版本号；发布页里对应的 latest 别名与版本化文件字节一致。Windows 可执行文件尚未做 Authenticode 签名，首次运行可能提示“未知发布者”；完整性与签名验证方法见下文。
+
+## 画面
+
+<p align="center">
+  <a href="docs/screenshots/nowplaying.png"><img src="docs/screenshots/nowplaying.png" width="100%" alt="播放页与动态歌词"></a>
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/furigana.png"><img src="docs/screenshots/furigana.png" width="49%" alt="平假名学习模式"></a>
+  <a href="docs/screenshots/home-hero.png"><img src="docs/screenshots/home-hero.png" width="49%" alt="主页"></a>
+</p>
 
 ## 功能
 
