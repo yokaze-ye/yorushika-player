@@ -11,7 +11,7 @@ import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { LibraryService, type ImportResult } from '../library/library.service';
 import { PreferencesService } from '../preferences/preferences.service';
 import { UpdateService } from '../update/update.service';
-import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey, parseLrc } from '../../../common/lyrics';
+import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey, parseEnhancedLrc, parseLrc } from '../../../common/lyrics';
 import { FuriganaService, type FuriganaSeg } from '../furigana/furigana.service';
 import { BiliService } from '../bili/bili.service';
 import { CdService } from '../cd/cd.service';
@@ -699,13 +699,31 @@ export class ServerService {
     const j = JSON.parse(raw) as {
       src?: string;
       refDuration?: number;
-      lines?: Array<{ t?: number; x?: string; tx?: string; text?: string; tr?: string }>;
+      lines?: Array<{
+        t?: number;
+        x?: string;
+        tx?: string;
+        text?: string;
+        tr?: string;
+        words?: Array<{ t?: number; end?: number; text?: string }>;
+      }>;
     };
     const lines = (Array.isArray(j.lines) ? j.lines : [])
       .map((l) => {
         const line: LyricLine = { t: Number(l.t) || 0, text: String(l.x ?? l.text ?? '') };
         const tr = l.tx ?? l.tr;
         if (tr) line.tr = String(tr);
+        if (Array.isArray(l.words)) {
+          const words = l.words
+            .map((w) => ({
+              t: Number(w.t) || 0,
+              ...(Number.isFinite(Number(w.end)) && Number(w.end) > Number(w.t) ? { end: Number(w.end) } : {}),
+              text: String(w.text ?? ''),
+            }))
+            .filter((w) => w.text.trim().length > 0)
+            .sort((a, b) => a.t - b.t);
+          if (words.length) line.words = words;
+        }
         return line;
       })
       .filter((l) => l.text);
@@ -812,13 +830,17 @@ export class ServerService {
       tlyric?: { lyric?: string };
     }>(`https://music.163.com/api/song/lyric?id=${id}&lv=1&kv=1&tv=-1`);
 
-    const lines = parseLrc(String(lyric.lrc?.lyric ?? ''));
+    const rawLrc = String(lyric.lrc?.lyric ?? '');
+    const enhanced = parseEnhancedLrc(rawLrc);
+    const lines: Array<{ t: number; text: string; words?: Array<{ t: number; end?: number; text: string }> }> =
+      enhanced.length ? enhanced : parseLrc(rawLrc);
     if (!lines.length || isInstrumentalNotice(lines)) return { ok: false, lines: [] };
     const trs = parseLrc(String(lyric.tlyric?.lyric ?? ''));
 
     const merged: LyricLine[] = lines.map((l) => {
       const tr = trs.find((x) => Math.abs(x.t - l.t) <= 0.6)?.text;
-      return tr && tr !== l.text ? { t: l.t, text: l.text, tr } : { t: l.t, text: l.text };
+      const base: LyricLine = { t: l.t, text: l.text, ...(l.words ? { words: l.words } : {}) };
+      return tr && tr !== l.text ? { ...base, tr } : base;
     });
     return { ok: true, src: 'netease', lines: merged, ...(refDuration ? { refDuration } : {}) };
   }
@@ -839,6 +861,7 @@ interface LyricLine {
   t: number;
   text: string;
   tr?: string;
+  words?: Array<{ t: number; end?: number; text: string }>;
 }
 
 interface NeteaseSearchSong {

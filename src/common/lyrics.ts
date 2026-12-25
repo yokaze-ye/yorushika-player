@@ -46,3 +46,47 @@ export function parseLrc(lrc: string): Array<{ t: number; text: string }> {
   out.sort((a, b) => a.t - b.t);
   return out;
 }
+
+export interface TimedWord {
+  t: number;
+  /** 结束时间（秒）；来源没有提供结尾时缺失，不按字数均摊 */
+  end?: number;
+  text: string;
+}
+
+/**
+ * 解析 Enhanced LRC（A2）的行内字/词时间：
+ *   [00:12.00]<00:12.00>あ<00:12.30>い<00:12.60>う
+ * 最后一个字没有结束标记时保持 undefined（由播放器末尾高亮），不伪造结尾。
+ * 没有行内时间标签的行直接忽略，交给普通 parseLrc 做行级回退。
+ */
+export function parseEnhancedLrc(lrc: string): Array<{ t: number; text: string; words: TimedWord[] }> {
+  const out: Array<{ t: number; text: string; words: TimedWord[] }> = [];
+  for (const raw of String(lrc || '').split('\n')) {
+    const line = raw.replace(/\r$/, '').trim();
+    if (!line) continue;
+    const lineTag = /^\[(\d{1,3}):(\d{1,2}(?:\.\d+)?)\]/.exec(line);
+    if (!lineTag) continue;
+    const lineT = parseInt(lineTag[1], 10) * 60 + parseFloat(lineTag[2]);
+    const rest = line.slice(lineTag[0].length);
+    const tags = [...rest.matchAll(/<(\d{1,3}):(\d{1,2}(?:\.\d+)?)>/g)];
+    if (!tags.length) continue;
+    const words: TimedWord[] = [];
+    const prefix = rest.slice(0, tags[0].index).trim();
+    if (prefix) words.push({ t: lineT, text: prefix });
+    for (let i = 0; i < tags.length; i++) {
+      const m = tags[i];
+      const start = parseInt(m[1], 10) * 60 + parseFloat(m[2]);
+      const text = rest.slice((m.index ?? 0) + m[0].length, tags[i + 1]?.index ?? rest.length);
+      if (!text.trim()) continue;
+      const next = tags[i + 1];
+      const end = next ? parseInt(next[1], 10) * 60 + parseFloat(next[2]) : undefined;
+      words.push({ t: start, ...(end !== undefined && end > start ? { end } : {}), text });
+    }
+    const text = words.map((w) => w.text).join('').replace(/\s+/g, ' ').trim();
+    if (!text || isCredit(text) || /^[.…・。\s]+$/.test(text)) continue;
+    if (words.filter((w) => w.text.trim()).length < 2) continue;
+    out.push({ t: lineT, text, words });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}

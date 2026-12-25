@@ -7,7 +7,7 @@ import { autoTimingForDuration, estimatePlaybackTime, findActiveLyricIndex, mapL
 import { Matcher, cleanName, nameCandidates, leadingTrackNumber, normKey, score } from '../src/main/modules/library/match.ts';
 import crypto from 'node:crypto';
 import { signUpdateManifest, verifyUpdateManifest } from '../build/update-manifest.mjs';
-import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseLrc } from '../src/common/lyrics.ts';
+import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseEnhancedLrc, parseLrc } from '../src/common/lyrics.ts';
 import { rankBiliCandidates } from '../src/common/bili-rank.ts';
 import { compareVersions, evaluateUpdate } from '../src/common/update.ts';
 
@@ -108,6 +108,13 @@ test('LRC: 多时间戳拆行、排序、credit 过滤、忽略无时间戳行',
   assert.equal(parseLrc('').length, 0);
   assert.equal(isCredit('作曲 : n-buna'), true);
   assert.equal(isCredit('普通の歌詞'), false);
+  const wordLines = parseEnhancedLrc('[00:01.00]<00:01.00>雨<00:01.30>が<00:01.60>降る\n[00:05.00]普通の行\n[00:08.00]<00:08.00>あ<00:08.40>い');
+  assert.equal(wordLines.length, 2);
+  assert.equal(wordLines[0].text, '雨が降る');
+  assert.deepEqual(wordLines[0].words.map((w) => [w.t, w.end]), [[1, 1.3], [1.3, 1.6], [1.6, undefined]]);
+  assert.equal(wordLines[1].words.length, 2);
+  assert.equal(wordLines[1].words[1].end, undefined);
+  assert.equal(parseEnhancedLrc('[00:01.00]普通の行').length, 0);
 });
 
 test('歌词匹配：时长容差/纯音乐占位/规范化', () => {
