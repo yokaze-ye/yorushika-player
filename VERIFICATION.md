@@ -1,7 +1,7 @@
 # Yorushika Player — 质量加固验证记录
 
 当前已部署：1.2.0 win-x64，构建 `eb256961b8c4c251`（2026-12-25 19:30），随包 lldazell 投稿快照 110 条。
-本地已打包待发布：1.2.1 win-x64、Linux x64 与 Windows+Linux bundle，构建 `d241b53e54dd4828`（2026-12-25 21:06），尚未上传 GitHub 或覆盖当前部署。
+已公开发布：v1.2.1（Windows x64、Linux x64 实验版、Windows+Linux 合并包），构建 `d241b53e54dd4828`（2026-12-25 21:06）。Release：https://github.com/Yokaze-ye/yorushika-player/releases/tag/v1.2.1 。发布 tag 为 `v1.2.1`（提交 `66ecbd6`）；本机已安装的 1.2.0 未被覆盖。
 
 ## 已完成的改动
 
@@ -40,7 +40,7 @@ pnpm run test:online
 pnpm run build
 ```
 
-最近一次代码验证与打包（2026-12-25，1.2.1 本地包，尚未上传）：
+最近一次代码验证与发布（2026-12-25，v1.2.1）：
 
 - 主进程 `tsc`、渲染层 `vue-tsc` 通过（两层都启用 `noUnusedLocals`）
 - 单测 17/17；离线 E2E 33/33、联网 E2E 12/12；完整回归 45/45
@@ -48,6 +48,8 @@ pnpm run build
 - 1.2.1 zip 已完成 SHA-256、Ed25519 和 `update.json` 验签；压缩包内无调试钩子、无私钥；发布门禁通过
 - `verify-release.mjs` 改为使用随仓库固定公钥；用临时伪造公钥/签名清单测试时已被拒绝
 - Linux x64 实际 tar.gz 解压产物在 WSL2 Ubuntu 24.04 + WSLg 通过冒烟测试：启动、6 个导航（隐藏 CD）、曲库扫描、WAV 播放、歌词/注音、设置、外链白名单、自动更新偏好
+- GitHub Release 的 11 个资产已全部下载回查：与本地 SHA-256 逐文件一致；Windows zip 固定公钥验签、update.json 验签与哈希匹配；Linux tar 与合并包校验文件匹配
+- GitHub Actions `ci` 在 `e8904b4` 上通过：类型检查、单测、测试构建、离线 E2E、生产构建；此前两次失败分别为 Electron 运行时未下载与英文 runner 文案差异，均已修复
 - 联网回归中 B 站偶发 412 风控；客户端会刷新匿名凭据重试或使用本地快照
 
 ## 外部前置条件（当前无法在代码内完成）
