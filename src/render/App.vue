@@ -64,9 +64,9 @@ function windowControl(channel: 'window.minimize' | 'window.toggleMaximize' | 'w
 }
 
 /** 通用视频弹窗：MV / LIVE 都走它；t 是起播秒数（B 站 iframe 的 t 参数） */
-const modal = reactive({ open: false, bvid: '', page: 1, t: 0, title: '' });
+const modal = reactive({ open: false, bvid: '', page: 1, t: 0, title: '', external: false });
 const videoSrc = computed(() => {
-  if (!modal.bvid) return '';
+  if (!modal.bvid || modal.external) return '';
   const t = modal.t > 0 ? `&t=${modal.t}` : '';
   return `https://player.bilibili.com/player.html?bvid=${modal.bvid}&page=${modal.page}${t}&autoplay=1&high_quality=1&danmaku=1`;
 });
@@ -79,6 +79,7 @@ function openVideo(bvid: string, title: string, t = 0, page = 1): void {
   modal.title = title;
   modal.page = page;
   modal.t = Math.max(0, Math.floor(t));
+  modal.external = false;
   modal.open = true;
 }
 
@@ -93,6 +94,18 @@ function closeMv(): void {
   modal.bvid = '';
   modal.title = '';
   modal.t = 0;
+  modal.external = false;
+}
+
+/** 在系统浏览器打开 MV 时卸载内部 iframe，避免应用内视频继续播放出声。 */
+function openMvExternal(e?: MouseEvent): void {
+  if (!modal.bvid) return;
+  const url = `https://www.bilibili.com/video/${modal.bvid}?p=${modal.page}`;
+  modal.external = true;
+  if (window.yoru) {
+    e?.preventDefault();
+    void window.yoru.call('shell.openExternal', url);
+  }
 }
 
 function onOpenMv(e: Event): void {
@@ -415,6 +428,7 @@ onBeforeUnmount(() => {
             :href="`https://www.bilibili.com/video/${modal.bvid}?p=${modal.page}`"
             target="_blank"
             rel="noopener"
+            @click="openMvExternal"
           >
             <svg><use href="#i-ext" /></svg><span>{{ t('modal.open') }}</span>
           </a>
@@ -431,6 +445,7 @@ onBeforeUnmount(() => {
           scrolling="no"
           frameborder="0"
         />
+        <div v-else-if="modal.external" class="mv-external-note">{{ t('modal.externalPaused') }}</div>
       </div>
       <div class="modal-foot mv-foot">
         <span class="mv-foot-dot"></span>

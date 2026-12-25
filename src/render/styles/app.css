@@ -435,6 +435,8 @@ html[lang="ja"] .hero h1{font-size:clamp(32px,3.5vw,48px);line-height:1.42;word-
 .mv-foot{padding:11px 22px 12px;color:var(--muted);font-family:var(--sans);font-size:10px;line-height:1.7;
   white-space:normal;justify-content:flex-start;align-items:flex-start;gap:8px;overflow:visible;background:var(--sheet)}
 .mv-foot-dot{display:block;width:5px;height:5px;border-radius:50%;background:var(--ink);opacity:.35;flex:none;margin-top:7px}
+.mv-external-note{height:100%;display:grid;place-items:center;text-align:center;padding:24px;
+  font-family:var(--mono);font-size:11px;line-height:1.8;letter-spacing:.05em;color:rgba(255,255,255,.62)}
 
 /* ---------------- toast / empty ---------------- */
 .toast{position:fixed;left:50%;bottom:122px;transform:translate(-50%,12px);z-index:70;background:var(--ink);color:var(--white);
