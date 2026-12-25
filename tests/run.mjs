@@ -1113,6 +1113,22 @@ add('prefs', '偏好持久化：重新加载后语言仍为英文，切回中文
   await sleep(200);
 });
 
+add('prefs', '更新偏好：关闭启动自动检查并保存到服务端', async (cdp) => {
+  await cdp.eval(`document.querySelector('.gear').click()`);
+  await cdp.waitFor(`document.querySelector('.settings')?.className.includes('open')`, '设置面板');
+  await cdp.eval(`document.querySelector('.about-toggle').click()`);
+  await cdp.waitFor(`!!document.querySelector('.about-update-pref .switch')`, '自动检查更新开关');
+  eq(await cdp.eval(`document.querySelector('.about-update-pref .switch').classList.contains('on')`), true, '默认应自动检查更新');
+  await cdp.eval(`document.querySelector('.about-update-pref .switch').click()`);
+  await cdp.waitFor(
+    `fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json()).then(p=>p.autoUpdateCheck===false)`,
+    '关闭自动检查写入服务端',
+    5000,
+  );
+  eq(await cdp.eval(`document.querySelector('.about-update-pref .switch').classList.contains('on')`), false, '开关应显示关闭');
+  await cdp.eval(`document.querySelector('.settings .ctl').click()`);
+});
+
 add('mv', 'MV：弹窗打开并指向对应 bvid', async (cdp) => {
   await cdp.waitFor(`document.querySelectorAll('.nav-item').length >= 7`, '导航渲染');
   await cdp.eval(`window.dispatchEvent(new CustomEvent('yoru:open-mv',{detail:'藍二乗'}))`);
@@ -1189,6 +1205,12 @@ add('media', '外部媒体键：preload 订阅存在，播放/暂停与切歌可
   eq(await cdp.eval(`typeof window.yoru.onMediaKey`), 'function', 'preload 应提供只读媒体键订阅');
   await cdp.eval(`(async()=>{document.querySelector('.np-back')?.click();await window.__yoru.playTrack('藍二乗',['藍二乗','カトレア'])})()`);
   await cdp.waitFor(`window.__yoru.audioInfo().time>0.25`, '媒体键测试起播', 12000);
+  await sleep(500); // 等起播淡入结束，避免把淡入过程误判成音量键生效
+  const volumeBefore = await cdp.eval(`window.__yoru.audioInfo().volume`);
+  await cdp.eval(`window.__yoru.mediaKey('volumeup')`);
+  await sleep(80);
+  const volumeAfter = await cdp.eval(`window.__yoru.audioInfo().volume`);
+  assert(Math.abs(volumeAfter - volumeBefore) < 0.001, `不应接管系统音量键（${volumeBefore} → ${volumeAfter}）`);
   eq(await cdp.eval(`window.__yoru.audioInfo().paused`), false, '起播后应在播放');
   await cdp.eval(`window.__yoru.mediaKey('playpause')`);
   await cdp.waitFor(`window.__yoru.audioInfo().paused === true`, '媒体键暂停');
@@ -1198,6 +1220,10 @@ add('media', '外部媒体键：preload 订阅存在，播放/暂停与切歌可
   await cdp.waitFor(`window.__yoru.playerInfo().title === 'カトレア'`, '媒体键下一首', 8000);
   await cdp.eval(`window.__yoru.mediaKey('prev')`);
   await cdp.waitFor(`window.__yoru.playerInfo().title === '藍二乗'`, '媒体键上一首', 8000);
+  await cdp.waitFor(`window.__yoru.audioInfo().time > 0.15`, '停止键测试起播', 8000);
+  await cdp.eval(`window.__yoru.mediaKey('stop')`);
+  await cdp.waitFor(`window.__yoru.audioInfo().paused === true`, '停止媒体键应暂停', 8000);
+  await cdp.waitFor(`window.__yoru.audioInfo().time < 0.2`, '停止媒体键应回到开头', 8000);
 });
 
 add('update', '更新检查：GitHub Release 的签名清单（当前无新版）', async (cdp) => {

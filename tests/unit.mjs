@@ -14,6 +14,7 @@ import { isOfficialReleaseAssetUrl } from '../src/common/update-url.ts';
 import { isAllowedExternalUrl, isBilibiliDomainUrl } from '../src/common/external-url.ts';
 import { sanitizeTiming } from '../src/main/modules/server/lyric-timing-store.ts';
 import { cleanTitle, durToSec, isAllowedUploader, wbiSignedQuery } from '../src/main/modules/bili/bili-http.ts';
+import { isMediaKeyAction } from '../src/common/jsb.ts';
 
 const baseState = { ...defaultState(), volume: 0.35, lastTitle: '藍二乗', position: 12.5, mode: 2, queue: ['藍二乗'] };
 
@@ -199,6 +200,11 @@ test('external URL: 只放行 B 站页面与本仓库官方更新资产', () => 
   ]) {
     assert.equal(isAllowedExternalUrl(bad), false, String(bad));
   }
+});
+
+test('媒体键：不再接管系统音量键', () => {
+  for (const action of ['playpause', 'next', 'prev', 'stop']) assert.equal(isMediaKeyAction(action), true, action);
+  for (const action of ['volumeup', 'volumedown', 'volumemute', 'unknown']) assert.equal(isMediaKeyAction(action), false, action);
 });
 
 test('lyric timing store: 清理不可信数值/排序锚点/默认恒等', () => {

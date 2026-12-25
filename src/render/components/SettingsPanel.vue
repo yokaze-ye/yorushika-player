@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import type { Lang } from '../lib/i18n';
 import { lang, setLang, t } from '../lib/i18n';
 import { api } from '../lib/api';
-import { checkForUpdates, openUpdatePage, updates } from '../lib/updates';
+import { checkForUpdates, openUpdatePage, setAutoUpdateCheck, updates } from '../lib/updates';
 import {
   about,
   appVersion,
@@ -236,6 +236,23 @@ const updateState = computed(() => {
           </button>
         </div>
         <div class="about-update-note">{{ t('update.githubNote') }}</div>
+        <div class="about-update-pref">
+          <div>
+            <b>{{ t('update.auto') }}</b>
+            <span>{{ t('update.autoNote') }}</span>
+          </div>
+          <button
+            class="switch"
+            type="button"
+            role="switch"
+            :aria-checked="updates.autoCheck"
+            :aria-label="t('update.auto')"
+            :class="{ on: updates.autoCheck }"
+            @click="setAutoUpdateCheck(!updates.autoCheck)"
+          >
+            <i />
+          </button>
+        </div>
       </div>
 
       <div class="settings-ver">{{ versionText }}</div>

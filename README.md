@@ -26,7 +26,8 @@ LIVE 逐首时间轴、MV、两个播放彩蛋。Electron + NestJS + Vue 3。
 - 彩蛋：藍二乗墨迹、春泥棒樱花；标题栏随主题与彩蛋无缝变色
 - **B 站音源（可选）**：本机没有的歌，可用 B 站视频的音轨来听（有损；默认关闭，可在设置里开启并登录 B 站）
 - **CD / 光驱**：检测音频 CD、按轨道时长识别专辑（自动填曲名与歌词），通过 Windows MCI 直接播放（无需先抓轨），播放页使用普通银白 CD 光盘造型（其他模式仍为黑胶）；CD 页可手动切换「MCI 直接播放 / 抓轨 WAV」并一键打开 WAV 文件夹（需要 Windows 光驱）
-- 隐私：无遥测；联网仅用于歌词、LIVE/MV、本地服务、更新检查（GitHub Release，失败静默），以及开启 B 站音源后的音轨获取
+- 隐私：无遥测；联网仅用于歌词、LIVE/MV、本地服务、更新检查（GitHub Release，失败静默，可在设置里关闭启动自动检查），以及开启 B 站音源后的音轨获取
+- 全局媒体键：播放/暂停、上一首、下一首、停止（不抢占系统音量键；停止会暂停并回到开头）
 
 ## 开发
 
@@ -34,9 +35,9 @@ LIVE 逐首时间轴、MV、两个播放彩蛋。Electron + NestJS + Vue 3。
 pnpm install
 pnpm run dev                  # 构建主进程，启动 Vite 热更新和 Electron 开发窗口
 pnpm run typecheck            # 主进程 + 渲染层严格类型检查
-pnpm run test:unit            # 16 组单测
+pnpm run test:unit            # 17 组单测
 pnpm run build:test           # E2E 专用的测试构建（保留验收钩子）
-pnpm run test:offline         # 32 项不依赖外网的界面回归
+pnpm run test:offline         # 33 项不依赖外网的界面回归
 pnpm run test:online          # 12 项 B 站 / 更新检查联网回归
 pnpm run build                # 生产构建，自动确认调试钩子已移除
 pnpm run pack:zip             # 打包 Windows x64 压缩包
@@ -50,10 +51,10 @@ pnpm run pack:zip             # 打包 Windows x64 压缩包
   （只取声音、不显示画面；音质为有损，界面会提示）。
 - 在线音源仅取 UP 主 `lldazell`（UID 1041772184）的投稿；随包附带投稿快照，播放时后台再用 WBI 签名刷新列表。不再提供手动换源界面。
 - 旁边的箭头可打开应用内 B 站登录窗口；登录态保存在本机，LIVE/MV 内嵌页与音源共用同一个账号。
-- 启动阶段不会请求 B 站账号或匿名指纹接口；只有打开设置查看账号、主动使用在线音源或播放 LIVE/MV 内嵌内容时才会访问 B 站。启动 1.5 秒后会静默向 GitHub 检查更新（只读签名清单、不下载安装包）；失败不会影响软件使用。
+- 启动阶段不会请求 B 站账号或匿名指纹接口；只有打开设置查看账号、主动使用在线音源或播放 LIVE/MV 内嵌内容时才会访问 B 站。默认在启动约 1.5 秒后静默向 GitHub 检查更新（只读签名清单、不下载安装包，可在设置 → 关于关闭自动检查），失败不会影响软件使用。
 - 在线音源缓存在 `%LOCALAPPDATA%\YorushikaPlayer\data\bili-audio`，可在设置里查看占用并清空。
 - 界面语言、B 站音源开关/模式、CD 播放引擎等偏好保存在 `%LOCALAPPDATA%\YorushikaPlayer\data\prefs.json`，重启后仍生效。
-- 上次音量保存在 `data/state.txt`，启动时会恢复。
+- 音量、播放模式、队列、上次曲目与进度保存在版本化的 `data/state.json`，启动时会恢复（上次曲目不自动播放）。
 - 本地文件永远优先；音频版权归原作者/UP 所有，仅供个人试听，请支持正版。
 
 ## 官方发布包校验（防篡改 / 防冒名）

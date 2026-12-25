@@ -59,7 +59,7 @@ export interface HostInfo {
   productName: string;
 }
 
-export const MEDIA_KEY_ACTIONS = ['playpause', 'next', 'prev', 'stop', 'volumeup', 'volumedown', 'volumemute'] as const;
+export const MEDIA_KEY_ACTIONS = ['playpause', 'next', 'prev', 'stop'] as const;
 export type MediaKeyAction = (typeof MEDIA_KEY_ACTIONS)[number];
 
 export function isMediaKeyAction(value: unknown): value is MediaKeyAction {

@@ -844,3 +844,27 @@ body.is-fullscreen .frame {
   line-height: 1.75;
   color: var(--dim);
 }
+.about-update-pref {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 20px 12px;
+  color: var(--muted);
+}
+.about-update-pref > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.about-update-pref b {
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--ink);
+}
+.about-update-pref span {
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: var(--dim);
+}

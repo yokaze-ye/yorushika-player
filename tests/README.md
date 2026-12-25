@@ -1,14 +1,14 @@
 # Electron 版回归测试
 
-测试分为离线单测、离线端到端（32 项）和联网端到端（12 项）；完整套件共 44 项。
+测试分为离线单测、离线端到端（33 项）和联网端到端（12 项）；完整套件共 45 项。
 
 ```powershell
 pnpm install
-pnpm run test:unit       # 16 组纯函数 / 安全边界单测，不启动界面
+pnpm run test:unit       # 17 组纯函数 / 安全边界单测，不启动界面
 pnpm run build:test      # 构建带测试钩子的渲染层；不要用于发布
-pnpm run test:offline    # 32 项，不需要外部网络，也不读取真实用户缓存
+pnpm run test:offline    # 33 项，不需要外部网络，也不读取真实用户缓存
 pnpm run test:online     # 12 项，需要访问 B 站 / GitHub / MV 封面 CDN
-pnpm run test            # 跑 32 + 12 全部
+pnpm run test            # 跑 33 + 12 全部
 node tests/run.mjs eggs  # 只跑名字里带 eggs 的离线用例
 node tests/run.mjs --online bili  # 只跑联网用例里名字含 bili 的
 ```
@@ -39,7 +39,7 @@ node tests/run.mjs --online bili  # 只跑联网用例里名字含 bili 的
 | cd | 1 | 否 | 光驱检测、轨道列表；有盘时抓最短轨并播放 |
 | bili | 10 | **是** | 在线音源、账号入口、缓存、歌词时长适配、回退 |
 | i18n | 1 | 否 | 中英日切换与播放不中断 |
-| prefs | 1 | 否 | 语言偏好服务端持久化 |
+| prefs | 2 | 否 | 语言偏好、启动自动检查更新偏好持久化 |
 | mv | 3 | 1 项是 | 弹窗与 bvid、按钮显示；封面加载需网络 |
 | window | 1 | 否 | 全屏 JSB |
 | security | 2 | 否 | 本地 API 会话鉴权、外链白名单拒绝 |

@@ -20,8 +20,8 @@ First run
 2. Or double-click Yorushika.exe directly. Windows SmartScreen may warn
    about this unsigned app: click "More info" -> "Run anyway". After the
    first successful launch the app also removes the download mark itself.
-3. If nothing happens (rare; some security software blocks the Chromium
-   sandbox), run-yorushika.cmd instead - it starts the app with a fallback.
+3. If nothing happens, try run-yorushika.cmd (an older name for the same
+   launcher). It does not disable the Chromium sandbox.
 4. Open "My Library" and pick your music folder, or drag audio files into
    the window.
 
@@ -60,6 +60,9 @@ Space         play / pause only (never switches pages)
 F11 / Ctrl+F  fullscreen
 Esc           close dialog / queue / settings
 /             focus search
+When the system forwards its media keys, play/pause, previous, next and stop
+work in the background. Stop pauses and rewinds to the beginning. System
+volume keys are never registered by the player.
 
 Bilibili audio source (optional, off by default)
 ---------------------------------------------------
@@ -79,16 +82,24 @@ Privacy
   channel pages when you open LIVE or MV, Bilibili audio when the optional
   "Bilibili audio source" is enabled, and the local HTTP server on 127.0.0.1
   used by the app itself.
+* Update checks contact GitHub Releases about 1.5 seconds after launch when
+  enabled, reading the signed manifest only; they never download or install
+  a package. Turn off "Check for updates on startup" in Settings > About to
+  stop the automatic check; the manual check still works.
 * Everything else stays on this PC. Library paths, volume, lyrics cache and
   logs live in %LOCALAPPDATA%\YorushikaPlayer and can be deleted at any time.
 * The package contains no personal names, paths or runtime profiles.
 
 Release verification
 --------------------
-Official releases ship with three files:
+Official releases include:
   yorushika-player-<version>-win-x64.zip
-  <.zip>.sha256     SHA-256 of the zip
-  <.zip>.sig        Ed25519 signature + release.json manifest
+  <.zip>.sha256             SHA-256 of the zip
+  <.zip>.sig                Ed25519 signature over the zip SHA-256
+  <.zip>.release.json       release manifest
+  update.json               signed update manifest
+Verify with the fixed public key from the source repository
+(resources/update-public.pem); never trust a key supplied only by the package.
 Author: 时雨丸子
 If the hash or signature does not match, the package is NOT official.
 Private key stays on the author's machine and is never distributed.

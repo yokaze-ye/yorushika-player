@@ -9,6 +9,8 @@ export interface AppPreferences {
   biliSource: boolean;
   biliMode: BiliSourceMode;
   cdEngine: CdPlaybackEngine;
+  /** 启动后是否自动检查一次 GitHub 更新；手动检查不受影响。 */
+  autoUpdateCheck: boolean;
 }
 
 export const DEFAULT_PREFERENCES: AppPreferences = {
@@ -16,4 +18,5 @@ export const DEFAULT_PREFERENCES: AppPreferences = {
   biliSource: false,
   biliMode: 'mix',
   cdEngine: 'mci',
+  autoUpdateCheck: true,
 };

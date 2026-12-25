@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import PlayerBar from './components/PlayerBar.vue';
 import QueuePanel from './components/QueuePanel.vue';
 import SettingsPanel from './components/SettingsPanel.vue';
@@ -8,7 +8,7 @@ import SideNav from './components/SideNav.vue';
 import TopBar from './components/TopBar.vue';
 import { installAutoTranslate } from './lib/i18n';
 import { t } from './lib/i18n';
-import { checkForUpdates } from './lib/updates';
+import { checkForUpdates, updates } from './lib/updates';
 import {
   bili,
   ensureLibraryLoaded,
@@ -306,6 +306,15 @@ function onKeyup(e: KeyboardEvent): void {
 
 let startupUpdateTimer = 0;
 let disposeMediaKeys: (() => void) | undefined;
+function scheduleStartupUpdateCheck(): void {
+  window.clearTimeout(startupUpdateTimer);
+  if (!updates.autoCheck || navigator.onLine === false) return;
+  // 等界面稳定再静默检查；不阻塞启动，失败也不会打扰用户。
+  startupUpdateTimer = window.setTimeout(() => {
+    if (updates.autoCheck && navigator.onLine !== false) void checkForUpdates();
+  }, 1500);
+}
+
 onMounted(() => {
   void ensureLibraryLoaded();
   void loadVersion();
@@ -314,6 +323,7 @@ onMounted(() => {
   // 先从主进程恢复语言等偏好，再启动 DOM 翻译，避免启动时短暂用错语言。
   void hydratePreferences().finally(() => {
     installAutoTranslate();
+    scheduleStartupUpdateCheck();
   });
   window.addEventListener('yoru:open-mv', onOpenMv);
   window.addEventListener('yoru:open-video', onOpenVideo);
@@ -327,12 +337,16 @@ onMounted(() => {
   window.addEventListener('blur', resetDrag);
   window.addEventListener('focus', resumeMvAfterExternal);
   document.addEventListener('visibilitychange', onVisibilityForMv);
-  // 启动后稍等界面稳定再静默检查更新；不阻塞启动，失败也不会打扰用户。
-  startupUpdateTimer = window.setTimeout(() => {
-    if (navigator.onLine !== false) void checkForUpdates();
-  }, 1500);
   disposeMediaKeys = window.yoru?.onMediaKey?.((action) => handleExternalMediaKey(action));
 });
+
+watch(
+  () => updates.autoCheck,
+  (enabled) => {
+    if (enabled) scheduleStartupUpdateCheck();
+    else window.clearTimeout(startupUpdateTimer);
+  },
+);
 
 onBeforeUnmount(() => {
   window.clearTimeout(startupUpdateTimer);

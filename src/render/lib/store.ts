@@ -5,6 +5,8 @@ import { applyLangPreference, t } from './i18n';
 import { loadPrefs, savePrefs } from './prefs';
 import { bili, clearBiliCache, loadBiliStatus, loginBili, logoutBili, setBiliMode, setBiliSource } from './bili-state';
 import { toast, toastMsg } from './toast';
+import { updates } from './updates';
+import type { MediaKeyAction } from '../../common/jsb';
 import type { AboutInfo, Album, BiliResolveResult, Catalog, LibrarySnapshot, Track, ViewName } from './types';
 
 export { bili, clearBiliCache, loadBiliStatus, loginBili, logoutBili, setBiliMode, setBiliSource };
@@ -161,6 +163,7 @@ export async function hydratePreferences(): Promise<void> {
   if (typeof p.biliSource === 'boolean') bili.enabled = p.biliSource;
   if (p.biliMode === 'mix' || p.biliMode === 'bili') bili.mode = p.biliMode;
   if (p.cdEngine === 'mci' || p.cdEngine === 'wav') cdPrefs.engine = p.cdEngine;
+  if (typeof p.autoUpdateCheck === 'boolean') updates.autoCheck = p.autoUpdateCheck;
 }
 
 export async function toggleFullscreen(on?: boolean): Promise<void> {
@@ -363,10 +366,7 @@ export function playerInfo(): Record<string, unknown> {
 }
 
 /** 全局媒体键/耳机按键的统一入口（主进程 globalShortcut → preload 事件 → 这里）。 */
-let lastNonZeroVolume = player.volume > 0 ? player.volume : 0.7;
-export function handleExternalMediaKey(
-  action: 'playpause' | 'next' | 'prev' | 'stop' | 'volumeup' | 'volumedown' | 'volumemute',
-): void {
+export function handleExternalMediaKey(action: MediaKeyAction): void {
   if (action === 'playpause') {
     if (player.title || player.cdMode) togglePlay();
     return;
@@ -379,14 +379,27 @@ export function handleExternalMediaKey(
     prevTrack();
     return;
   }
-  if (action === 'stop' && player.playing) togglePlay();
-  else if (action === 'volumeup') setVolume(Math.min(1, player.volume + 0.05));
-  else if (action === 'volumedown') setVolume(Math.max(0, player.volume - 0.05));
-  else if (action === 'volumemute') {
-    if (player.volume > 0) {
-      lastNonZeroVolume = player.volume;
-      setVolume(0);
-    } else setVolume(lastNonZeroVolume || 0.7);
+  if (action === 'stop') {
+    if (!player.title) return;
+    if (player.cdMode && player.cdMci) {
+      void (async () => {
+        if (player.playing) {
+          const paused = await api.cdMciPost('pause');
+          if (paused.ok !== false) {
+            player.playing = !!paused.playing;
+            player.current = paused.positionMs / 1000;
+          }
+        }
+        const rewound = await api.cdMciPost('seek', { seconds: 0 });
+        if (rewound.ok) player.current = rewound.positionMs / 1000;
+        void api.saveState({ lastTitle: player.title, position: 0 });
+      })();
+      return;
+    }
+    if (player.playing) togglePlay();
+    audio.currentTime = 0;
+    player.current = 0;
+    void api.saveState({ lastTitle: player.title, position: 0 });
   }
 }
 
