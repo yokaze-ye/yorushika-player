@@ -1,4 +1,4 @@
-Yorushika Player 1.2.0 — Windows + Linux bundle
+Yorushika Player 1.2.1 — Windows + Linux bundle
 =================================================
 
 This is a normal ZIP containing TWO complete builds. It is NOT a single
@@ -10,8 +10,8 @@ Windows
 Open the windows\ folder and double-click "启动播放器（首次使用请双击）.cmd" (or Yorushika.exe).
 If Windows warns about an unsigned app, choose "More info" -> "Run anyway".
 
-Linux (x86_64, experimental, NOT yet tested on a real Linux desktop)
--------------------------------------------------------------------
+Linux (x86_64, experimental, smoke-tested under WSL2 Ubuntu 24.04 + WSLg)
+------------------------------------------------------------------------
 Open the linux/ folder in a terminal and run:
 
   sh ./start-yorushika.sh
@@ -26,4 +26,5 @@ Data directories
 Windows: %LOCALAPPDATA%\YorushikaPlayer\data
 Linux:   $XDG_DATA_HOME/YorushikaPlayer/data (or ~/.local/share/YorushikaPlayer/data)
 
-Build fingerprint: 54d7bae218eab0a8 (same 1.2.0 source for both folders).
+Both folders come from the same 1.2.1 source tree; the build fingerprint is in
+resources/resources/version.json in each folder.

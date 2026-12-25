@@ -39,6 +39,7 @@ pnpm run test:unit            # 17 组单测
 pnpm run build:test           # E2E 专用的测试构建（保留验收钩子）
 pnpm run test:offline         # 33 项不依赖外网的界面回归
 pnpm run test:online          # 12 项 B 站 / 更新检查联网回归
+pnpm run test:linux           # WSL2/Linux 上的 1.2.1 生产包冒烟测试
 pnpm run build                # 生产构建，自动确认调试钩子已移除
 pnpm run pack:zip             # 打包 Windows x64 压缩包
 ```

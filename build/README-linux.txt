@@ -1,8 +1,12 @@
-Yorushika Player 1.2.0 (Linux x64, experimental)
+Yorushika Player 1.2.1 (Linux x64, experimental)
 ===================================================
 
 This is an experimental Linux build produced by cross-building the existing
-Electron app. It has NOT been tested on a real Linux desktop yet.
+Electron app. It was smoke-tested on 2026-12-25 under WSL2 Ubuntu 24.04 x64
+(WSLg): startup, local library scan, WAV playback, lyrics/furigana, settings,
+external-link filtering and the auto-update preference all passed. It has not
+yet been validated on every native Linux distribution or desktop environment;
+audio and GPU behaviour depend on the host libraries.
 
 How to run
 ----------

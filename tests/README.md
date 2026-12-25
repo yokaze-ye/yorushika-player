@@ -49,6 +49,18 @@ node tests/run.mjs --online bili  # 只跑联网用例里名字含 bili 的
 
 `test:online` 单独跑时也会先从首屏开始等待；两组都可以独立执行。联网失败可能是 GitHub 或 B 站限流、接口变化造成，先看日志再判定产品回归。
 
+## Linux 包的冒烟测试
+
+`tests/linux-smoke.mjs` 专门测试 **生产** Linux 包，不依赖 `__yoru` 调试钩子。在 Windows + WSL2（Ubuntu 24.04，WSLg）上：
+
+```powershell
+pnpm run build                                         # 生产渲染层，去掉调试钩子
+pnpm exec electron-builder --config electron-builder.linux.config.js --linux dir
+pnpm run test:linux                                    # 经 WSL 运行 Linux 包
+```
+
+它会从 `release/linux-unpacked` 复制一份到 WSL 临时目录，使用全合成曲库并验证：1.2.1 版本号、Linux 平台、6 个导航（无 CD 入口）、曲库扫描、WAV 实际播放、歌词与假名、外链白名单、关闭自动检查后不请求更新接口而手动检查仍生效。原生 Linux 桌面可用 `node tests/linux-smoke.mjs --native`（需可用的 X11/Wayland 会话）。
+
 ## 注意
 
 - 测试使用独立的 `tests/.tmp/fixture`，不会碰真实的 `%LOCALAPPDATA%\YorushikaPlayer\data`。
