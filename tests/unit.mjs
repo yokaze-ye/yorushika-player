@@ -9,7 +9,7 @@ import crypto from 'node:crypto';
 import { signUpdateManifest, verifyUpdateManifest } from '../build/update-manifest.mjs';
 import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseLrc } from '../src/common/lyrics.ts';
 import { rankBiliCandidates } from '../src/common/bili-rank.ts';
-import { compareVersions, evaluateUpdate } from '../src/common/update.ts';
+import { compareVersions, evaluateUpdate, isOfficialReleaseAssetUrl } from '../src/common/update.ts';
 
 const baseState = { ...defaultState(), volume: 0.35, lastTitle: '藍二乗', position: 12.5, mode: 2, queue: ['藍二乗'] };
 
@@ -159,4 +159,17 @@ test('update check: 版本比较 + 与构建脚本签名兼容 + 最低版本/�
   assert.equal(evaluateUpdate(manifest, '1.1.0', pub).error, 'needs-newer-app');
   assert.equal(evaluateUpdate({ ...manifest, url: 'https://evil.test/app.zip' }, '1.2.0', pub).ok, false);
   assert.equal(evaluateUpdate({ ...manifest, url: 'http://x/app.zip' }, '1.2.0', pub).ok, false);
+});
+
+test('update URL: 只允许本仓库指定 tag 的 Release 资产', () => {
+  const ok = 'https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/yorushika-player-1.2.0-win-x64.zip';
+  assert.equal(isOfficialReleaseAssetUrl(ok), true);
+  assert.equal(isOfficialReleaseAssetUrl(ok, 'v1.2.0'), true);
+  assert.equal(isOfficialReleaseAssetUrl(ok.replace('/Yokaze-ye/', '/yokaze-ye/'), 'v1.2.0'), true);
+  assert.equal(isOfficialReleaseAssetUrl(ok, 'v1.2.1'), false);
+  assert.equal(isOfficialReleaseAssetUrl('http://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/x.zip'), false);
+  assert.equal(isOfficialReleaseAssetUrl('https://github.com.evil.test/Yokaze-ye/yorushika-player/releases/download/v1.2.0/x.zip'), false);
+  assert.equal(isOfficialReleaseAssetUrl('https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/../x.zip'), false);
+  assert.equal(isOfficialReleaseAssetUrl('https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/a/b.zip'), false);
+  assert.equal(isOfficialReleaseAssetUrl('https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/x.zip?x=1'), false);
 });

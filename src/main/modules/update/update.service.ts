@@ -5,9 +5,10 @@ import { net } from 'electron';
 import { AppLogger } from '../../core/logger.service';
 import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { VersionService } from '../version/version.service';
-import { evaluateUpdate, type UpdateCheckResult, type UpdateManifest } from '../../../common/update';
+import { PreferencesService } from '../preferences/preferences.service';
+import { evaluateUpdate, isOfficialReleaseAssetUrl, type UpdateCheckResult, type UpdateManifest } from '../../../common/update';
 
-const RELEASES_API = 'https://api.github.com/repos/Yokaze-ye/yorushika-player/releases/latest';
+const RELEASES_API = 'https://api.github.com/repos/Yokaze-ye/yorushika-player/releases';
 
 /** 检查更新：只读 GitHub Release 和签名清单，不下载/不执行更新包。 */
 @Injectable()
@@ -15,13 +16,16 @@ export class UpdateService {
   constructor(
     @Inject(APP_PATHS) private readonly paths: AppPaths,
     @Inject(VersionService) private readonly version: VersionService,
+    @Inject(PreferencesService) private readonly preferences: PreferencesService,
     @Inject(AppLogger) private readonly log: AppLogger,
   ) {}
 
   async check(): Promise<UpdateCheckResult> {
     const currentVersion = this.version.version;
+    const channel = this.preferences.get().updateChannel;
+    const releaseUrl = channel === 'debug' ? `${RELEASES_API}/tags/debug` : `${RELEASES_API}/latest`;
     try {
-      const relRaw = await this.getText(RELEASES_API, 2 * 1024 * 1024, 12000);
+      const relRaw = await this.getText(releaseUrl, 2 * 1024 * 1024, 12000);
       const rel = JSON.parse(relRaw) as {
         tag_name?: string;
         html_url?: string;
@@ -30,8 +34,15 @@ export class UpdateService {
         published_at?: string;
         assets?: Array<{ name?: string; browser_download_url?: string }>;
       };
-      if (rel.draft || rel.prerelease) return { ok: true, available: false, currentVersion };
-      const asset = (rel.assets ?? []).find((a) => a.name === 'update.json' && /^https:\/\//.test(a.browser_download_url || ''));
+      const releaseValid =
+        channel === 'debug'
+          ? rel.tag_name === 'debug' && rel.prerelease === true && rel.draft !== true
+          : rel.draft !== true && rel.prerelease !== true;
+      if (!releaseValid) return { ok: true, available: false, currentVersion, channel, error: 'no-update-release' };
+      const tag = String(rel.tag_name || '');
+      const asset = (rel.assets ?? []).find(
+        (a) => a.name === 'update.json' && isOfficialReleaseAssetUrl(String(a.browser_download_url || ''), tag),
+      );
       if (!asset?.browser_download_url) return { ok: false, currentVersion, error: 'release-has-no-update-manifest' };
       const manifestRaw = await this.getText(asset.browser_download_url, 256 * 1024, 12000);
       const manifest = JSON.parse(manifestRaw) as UpdateManifest;
@@ -47,7 +58,11 @@ export class UpdateService {
         this.log.warn(`更新检查失败：远程清单验签/校验不通过（${evaluated.error || 'unknown'}）`);
         return { ok: false, currentVersion, error: evaluated.error || 'manifest-invalid' };
       }
-      this.log.info(`更新检查：当前 ${currentVersion}，远端 ${manifest.version}，可用更新=${evaluated.available}`);
+      if (!isOfficialReleaseAssetUrl(String(manifest.url || ''), tag)) {
+        this.log.warn(`更新清单的资产地址不属于本仓库 ${tag} Release，拒绝：${String(manifest.url || '').slice(0, 120)}`);
+        return { ok: false, currentVersion, channel, error: 'release-asset-url-not-official' };
+      }
+      this.log.info(`更新检查（${channel}）：当前 ${currentVersion}，远端 ${manifest.version}，可用更新=${evaluated.available}`);
       return {
         ok: true,
         available: !!evaluated.available,
@@ -59,13 +74,22 @@ export class UpdateService {
         downloadUrl: manifest.url,
         sha256: manifest.sha256,
         size: manifest.size,
+        channel,
         ...(evaluated.error ? { error: evaluated.error } : {}),
       };
     } catch (e) {
       const err = e as Error & { status?: number };
-      if (err.status === 404) return { ok: true, available: false, currentVersion, error: 'no-release' };
+      if (err.status === 404) {
+        return {
+          ok: true,
+          available: false,
+          currentVersion,
+          channel,
+          error: channel === 'debug' ? 'no-debug-release' : 'no-release',
+        };
+      }
       this.log.warn('更新检查失败：' + err.message);
-      return { ok: false, currentVersion, error: err.message };
+      return { ok: false, currentVersion, channel, error: err.message };
     }
   }
 

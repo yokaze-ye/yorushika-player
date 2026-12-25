@@ -67,8 +67,9 @@ function makeFixture() {
   if (fs.existsSync(lyricsSrc)) {
     fs.mkdirSync(path.join(dataDir, 'lyrics'), { recursive: true });
     // 夹具音频只有 8 秒：把真实缓存复刻过来时同步改成夹具时长，保持「歌词与本地版本匹配」的语义。
-    const fixtureLyrics = JSON.parse(fs.readFileSync(lyricsSrc, 'utf8').replace(/^\uFEFF/, ''));
-    fixtureLyrics.refDuration = 8;
+  const fixtureLyrics = JSON.parse(fs.readFileSync(lyricsSrc, 'utf8').replace(/^\uFEFF/, ''));
+  fixtureLyrics.refDuration = 8;
+  delete fixtureLyrics.audioDuration;
     fs.writeFileSync(path.join(dataDir, 'lyrics', '藍二乗.json'), JSON.stringify(fixtureLyrics), 'utf8');
   }
   // 线上音源的歌词适配用例：固定一份带录音室参考时长的歌词，避免依赖网易云实时接口
