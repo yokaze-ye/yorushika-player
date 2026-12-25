@@ -9,7 +9,8 @@ import crypto from 'node:crypto';
 import { signUpdateManifest, verifyUpdateManifest } from '../build/update-manifest.mjs';
 import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseLrc } from '../src/common/lyrics.ts';
 import { rankBiliCandidates } from '../src/common/bili-rank.ts';
-import { compareVersions, evaluateUpdate, isOfficialReleaseAssetUrl } from '../src/common/update.ts';
+import { compareVersions, evaluateUpdate } from '../src/common/update.ts';
+import { isOfficialReleaseAssetUrl } from '../src/common/update-url.ts';
 
 const baseState = { ...defaultState(), volume: 0.35, lastTitle: '藍二乗', position: 12.5, mode: 2, queue: ['藍二乗'] };
 

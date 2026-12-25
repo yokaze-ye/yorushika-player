@@ -844,27 +844,3 @@ body.is-fullscreen .frame {
   line-height: 1.75;
   color: var(--dim);
 }
-.about-update-channel {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 20px 10px;
-  font-size: 9.5px;
-  color: var(--dim);
-}
-.about-update-channel span { margin-right: 2px; }
-.about-update-channel button {
-  height: 23px;
-  padding: 0 9px;
-  border: 1px solid var(--line-2);
-  border-radius: 999px;
-  font-size: 9.5px;
-  color: var(--muted);
-  background: transparent;
-}
-.about-update-channel button.on {
-  background: var(--ink);
-  border-color: var(--ink);
-  color: var(--white, #fff);
-}
-.about-update-channel button:disabled { opacity: 0.5; }

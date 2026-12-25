@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import type { Lang } from '../lib/i18n';
 import { lang, setLang, t } from '../lib/i18n';
 import { api } from '../lib/api';
-import { checkForUpdates, hydrateUpdateChannel, openUpdatePage, setUpdateChannel, updates } from '../lib/updates';
+import { checkForUpdates, openUpdatePage, updates } from '../lib/updates';
 import {
   about,
   appVersion,
@@ -49,7 +49,6 @@ watch(
   () => props.open,
   (open) => {
     if (open && bili.enabled) void loadBiliStatus();
-    if (open) void hydrateUpdateChannel();
   },
   { immediate: true },
 );
@@ -75,7 +74,6 @@ const updateText = computed(() => {
   if (!r.ok) return t('update.failed');
   if (r.available) return (t('update.available') as string).replace('{v}', r.latestVersion || '');
   if (r.error === 'needs-newer-app') return t('update.needsNewer');
-  if (r.error === 'no-debug-release') return t('update.noDebug');
   return (t('update.latest') as string).replace('{v}', r.currentVersion || '');
 });
 const updateState = computed(() => {
@@ -224,21 +222,6 @@ const updateState = computed(() => {
             <svg viewBox="0 0 24 24" :class="{ spin: updates.checking }" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" /></svg>
             {{ updates.checking ? t('update.checking') : t('update.check') }}
           </button>
-        </div>
-        <div class="about-update-channel">
-          <span>{{ t('update.channel') }}</span>
-          <button
-            type="button"
-            :class="{ on: updates.channel === 'stable' }"
-            :disabled="updates.checking"
-            @click="setUpdateChannel('stable')"
-          >{{ t('update.channelStable') }}</button>
-          <button
-            type="button"
-            :class="{ on: updates.channel === 'debug' }"
-            :disabled="updates.checking"
-            @click="setUpdateChannel('debug')"
-          >{{ t('update.channelDebug') }}</button>
         </div>
         <div v-if="updateText" class="about-update" :class="updateState" role="status" aria-live="polite">
           <span class="about-update-dot" aria-hidden="true"></span>

@@ -6,7 +6,6 @@ import {
   type AppPreferences,
   type BiliSourceMode,
   type CdPlaybackEngine,
-  type UpdateChannel,
   type UiLanguage,
 } from '../../../common/preferences';
 import { AppLogger } from '../../core/logger.service';
@@ -43,7 +42,6 @@ export class PreferencesService {
     if (typeof p.biliSource === 'boolean') this.prefs.biliSource = p.biliSource;
     if (p.biliMode === 'mix' || p.biliMode === 'bili') this.prefs.biliMode = p.biliMode as BiliSourceMode;
     if (p.cdEngine === 'mci' || p.cdEngine === 'wav') this.prefs.cdEngine = p.cdEngine as CdPlaybackEngine;
-    if (p.updateChannel === 'stable' || p.updateChannel === 'debug') this.prefs.updateChannel = p.updateChannel as UpdateChannel;
     this.save();
     return this.get();
   }
@@ -57,7 +55,6 @@ export class PreferencesService {
       if (typeof raw.biliSource === 'boolean') this.prefs.biliSource = raw.biliSource;
       if (raw.biliMode === 'mix' || raw.biliMode === 'bili') this.prefs.biliMode = raw.biliMode as BiliSourceMode;
       if (raw.cdEngine === 'mci' || raw.cdEngine === 'wav') this.prefs.cdEngine = raw.cdEngine as CdPlaybackEngine;
-      if (raw.updateChannel === 'stable' || raw.updateChannel === 'debug') this.prefs.updateChannel = raw.updateChannel as UpdateChannel;
     } catch (e) {
       this.prefs = { ...DEFAULT_PREFERENCES };
       this.log.warn('读取 prefs.json 失败，使用默认偏好：' + (e as Error).message);
