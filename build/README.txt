@@ -1,4 +1,4 @@
-Yorushika Player 1.2.0 (official release)
+Yorushika Player 1.2.1 (official release)
 =========================================
 
 A desktop player for the Japanese band Yorushika (ヨルシカ), built with

@@ -20,6 +20,7 @@ const TMP = path.join(ROOT, 'tests', '.tmp');
 const ARGS = process.argv.slice(2);
 const FILTER = ARGS.find((arg) => !arg.startsWith('--')) || '';
 const MODE = ARGS.includes('--offline') ? 'offline' : ARGS.includes('--online') ? 'online' : 'all';
+const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
 
 /* ---------------- fixture ---------------- */
 
@@ -235,7 +236,7 @@ add('boot', '启动：首页 8 张专辑 / 7 个导航 / 纸色标题栏', async
   const tb = await cdp.eval(rgbOf('.titlebar'));
   assert(near(tb, [231, 228, 220]), '标题栏应为纸色 #E7E4DC，实际 ' + JSON.stringify(tb));
   const ver = await cdp.eval(`document.querySelector('.ver')?.innerText || ''`);
-  assert(/v1\.2\.0/.test(ver), '左下角应显示版本号，实际 ' + ver);
+  assert(ver.includes(`v${APP_VERSION}`), '左下角应显示版本号，实际 ' + ver);
   // 关于面板数据：作者 / 构建指纹字段（防冒名用）
   const about = await cdp.eval(`(async()=>{const b=window.yoru.apiBase;return await fetch(b+'/api/about').then(r=>r.json())})()`);
   eq(about.author, '时雨丸子', '关于面板作者');
@@ -1203,9 +1204,9 @@ add('update', '更新检查：GitHub Release 的签名清单（当前无新版�
   await cdp.waitFor(`!!window.yoru && !!window.__yoru`, '应用与 preload 就绪', 20000);
   const r = await cdp.eval(`fetch(window.yoru.apiBase+'/api/update/check').then(r=>r.json())`);
   eq(r.ok, true, '更新检查接口应可用：' + JSON.stringify(r));
-  eq(r.currentVersion, '1.2.0', '当前版本');
-  eq(r.latestVersion, '1.2.0', '最新版本');
-  eq(r.available, false, '当前已是最新版本');
+  eq(r.currentVersion, APP_VERSION, '当前版本');
+  assert(typeof r.latestVersion === 'string' && r.latestVersion.length > 0, '应返回远端最新版本');
+  eq(r.available, false, '本地版本不应接受降级更新');
 });
 
 add('state', '状态恢复：音量、模式、上次本地曲目与进度（不自动播放）', async (cdp) => {

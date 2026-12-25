@@ -46,8 +46,17 @@ try {
   const v = JSON.parse(fs.readFileSync(path.join(root, 'resources', 'version.json'), 'utf8'));
   buildId = v.buildId || '';
   buildTime = `${v.date} ${v.time}`;
+  if (v.version !== pkg.version) {
+    console.error('version.json 版本与 package.json 不一致，请先重新执行 package.mjs');
+    process.exit(1);
+  }
 } catch {
-  /* 忽略 */
+  console.error('读取 resources/version.json 失败，请先执行 package.mjs');
+  process.exit(1);
+}
+if (!buildId) {
+  console.error('构建指纹为空，请先执行 package.mjs');
+  process.exit(1);
 }
 
 const buf = fs.readFileSync(zip);
@@ -55,6 +64,11 @@ const sha256 = crypto.createHash('sha256').update(buf).digest();
 const privateKey = crypto.createPrivateKey(fs.readFileSync(privPath, 'utf8'));
 const signature = crypto.sign(null, sha256, privateKey).toString('base64');
 const publicKey = crypto.createPublicKey(privateKey).export({ type: 'spki', format: 'pem' }).toString().trim();
+const packagedKeyPath = path.join(root, 'resources', 'update-public.pem');
+if (!fs.existsSync(packagedKeyPath) || fs.readFileSync(packagedKeyPath, 'utf8').trim() !== publicKey) {
+  console.error('签名私钥与随包 update-public.pem 不匹配，拒绝签名');
+  process.exit(1);
+}
 
 const base = zip.replace(/\.zip$/i, '');
 fs.writeFileSync(`${base}.zip.sha256`, `${sha256.toString('hex')}  ${path.basename(zip)}\n`, 'utf8');

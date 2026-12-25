@@ -70,12 +70,13 @@ pnpm run pack:zip             # 打包 Windows x64 压缩包
 
 ```powershell
 # 1) 校验哈希
-CertUtil -hashfile .\yorushika-player-1.2.0-win-x64.zip SHA256
-# 2) 校验签名（release.json 里的 signature 是用官方私钥签的）
-node build/verify-release.mjs .\yorushika-player-1.2.0-win-x64.zip release.json
+CertUtil -hashfile .\yorushika-player-1.2.1-win-x64.zip SHA256
+# 2) 校验签名：使用仓库内固定公钥，不信任清单自带的 publicKey
+node build/verify-release.mjs .\yorushika-player-1.2.1-win-x64.zip .\yorushika-player-1.2.1-win-x64.release.json --public-key .\resources\update-public.pem
 ```
 
 - 哈希或签名对不上 = **不是官方版本，请勿运行**；
+- **必须使用仓库内固定的公钥文件**；如果清单能自己替换公钥，就说明它来自不可信渠道；
 - 官方只从我公布的渠道发布；其它地方拿到的包，以哈希/签名为准；
 - 如果有人拿改过的包（例如加了病毒）冒充，官方签名必然不一致——这就是自证清白的依据。
 

@@ -53,6 +53,11 @@ const versionFile = path.join(root, 'resources', 'version.json');
 const dist = hashFolder(path.join(root, 'dist'));
 const res = hashFolder(path.join(root, 'resources'), { skip: [versionFile] });
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+const readme = fs.readFileSync(path.join(root, 'build', 'README.txt'), 'utf8');
+if (!readme.startsWith(`Yorushika Player ${pkg.version} `)) {
+  console.error(`build/README.txt 首页版本不是 ${pkg.version}，请先同步再打包`);
+  process.exit(1);
+}
 const h = crypto.createHash('sha256').update(String(pkg.version) + '\0' + dist.hash + res.hash);
 // 打包配置与随包启动器/README 也影响产物，必须进指纹，避免只改文件名却复用旧 buildId。
 for (const rel of [
