@@ -609,12 +609,41 @@ export class ServerService {
                 /* 删除失败不影响重新抓取 */
               }
             } else if (hasDuration) {
-              if (parsed.refDuration && durationMatches(localDuration, parsed.refDuration)) {
+              const storedAudio = Number(parsed.audioDuration);
+              const audioMatches =
+                Number.isFinite(storedAudio) && storedAudio > 0
+                  ? Math.abs(storedAudio - localDuration) <= 0.8
+                  : parsed.refDuration
+                    ? Math.abs(localDuration - parsed.refDuration) <= 1.0
+                    : false;
+              if (audioMatches) {
+                // 旧缓存第一次读到时补记实际音频时长；以后同歌名换音频会自动失效。
+                parsed.audioDuration = localDuration;
+                try {
+                  fs.writeFileSync(
+                    file,
+                    JSON.stringify({
+                      ok: true,
+                      src: parsed.src,
+                      refDuration: parsed.refDuration,
+                      audioDuration: localDuration,
+                      lines: parsed.lines.map((l) => ({
+                        t: l.t,
+                        x: l.text,
+                        ...(l.tr ? { tx: l.tr } : {}),
+                        ...(l.words ? { words: l.words } : {}),
+                      })),
+                    }),
+                    'utf8',
+                  );
+                } catch {
+                  /* 写回失败不影响本次返回 */
+                }
                 this.lyricsMem.set(key, parsed);
                 return parsed;
               }
-              // 有参考时长但对不上本地音频，说明缓存是同名错歌，清掉它。
-              if (parsed.refDuration) {
+              // 有参考时长/音频时长但对不上本地音频，说明缓存是同名错歌或别的录音版本，清掉它。
+              if (parsed.refDuration || Number.isFinite(storedAudio)) {
                 try {
                   fs.unlinkSync(file);
                 } catch {
@@ -655,11 +684,18 @@ export class ServerService {
       try {
         const fetched = await this.fetchLyricsFromNetease(title, hasDuration ? localDuration : undefined, hintDuration);
         if (fetched.lines.length) {
+          if (hasDuration) fetched.audioDuration = localDuration;
           try {
             fs.mkdirSync(path.dirname(file), { recursive: true });
             fs.writeFileSync(
               file,
-              JSON.stringify({ ok: true, src: fetched.src, refDuration: fetched.refDuration, lines: fetched.lines }),
+              JSON.stringify({
+                ok: true,
+                src: fetched.src,
+                refDuration: fetched.refDuration,
+                ...(fetched.audioDuration ? { audioDuration: fetched.audioDuration } : {}),
+                lines: fetched.lines,
+              }),
               'utf8',
             );
           } catch (e) {
@@ -699,6 +735,7 @@ export class ServerService {
     const j = JSON.parse(raw) as {
       src?: string;
       refDuration?: number;
+      audioDuration?: number;
       lines?: Array<{
         t?: number;
         x?: string;
@@ -728,7 +765,14 @@ export class ServerService {
       })
       .filter((l) => l.text);
     const rd = Number(j.refDuration);
-    return { ok: lines.length > 0, src: j.src, lines, ...(Number.isFinite(rd) && rd > 0 ? { refDuration: rd } : {}) };
+    const ad = Number(j.audioDuration);
+    return {
+      ok: lines.length > 0,
+      src: j.src,
+      lines,
+      ...(Number.isFinite(rd) && rd > 0 ? { refDuration: rd } : {}),
+      ...(Number.isFinite(ad) && ad > 0 ? { audioDuration: ad } : {}),
+    };
   }
 
   private httpGetJson<T>(url: string, timeout = 7000): Promise<T> {
@@ -876,6 +920,8 @@ interface LyricsResult {
   src?: string;
   /** 录音室版本时长（秒），用于在线音源/CD 的歌词时间轴适配 */
   refDuration?: number;
+  /** 这份本地歌词缓存对应的实际音频时长（秒） */
+  audioDuration?: number;
   lines: LyricLine[];
 }
 
