@@ -1,7 +1,7 @@
 {
   "name": "yorushika-player",
   "productName": "Yorushika",
-  "version": "1.2.1-beta.1",
+  "version": "1.2.0",
   "private": true,
   "description": "夜鹿播放器 · Electron 桌面版（NestJS 主进程 + Vue 3 渲染层 + 预加载桥）",
   "main": "dist/main/index.js",
