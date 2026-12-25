@@ -32,11 +32,17 @@ LIVE 逐首时间轴、MV、两个播放彩蛋。Electron + NestJS + Vue 3。
 
 ```bash
 pnpm install
-node build/build-main.mjs     # 主进程 + preload
-node node_modules/vite/bin/vite.js build   # 渲染层
-node tests/run.mjs            # 33 项自动化测试
-node build/package.mjs        # 打包（自动清理运行残留）
+pnpm run dev                  # 构建主进程，启动 Vite 热更新和 Electron 开发窗口
+pnpm run typecheck            # 主进程 + 渲染层严格类型检查
+pnpm run test:unit            # 16 组单测
+pnpm run build:test           # E2E 专用的测试构建（保留验收钩子）
+pnpm run test:offline         # 32 项不依赖外网的界面回归
+pnpm run test:online          # 12 项 B 站 / 更新检查联网回归
+pnpm run build                # 生产构建，自动确认调试钩子已移除
+pnpm run pack:zip             # 打包 Windows x64 压缩包
 ```
+
+测试细节与分组见 [`tests/README.md`](tests/README.md)。CI 配置在 `.github/workflows/ci.yml`，push 到 main 或 PR 会跑类型检查、单测、离线 E2E 和生产构建检查。
 
 ## B 站音源与账号
 

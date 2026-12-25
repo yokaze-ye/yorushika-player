@@ -20,6 +20,18 @@ import { AppLogger } from '../../core/logger.service';
 import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { WindowService } from '../window/window.service';
 import { rankBiliCandidates } from '../../../common/bili-rank';
+import { isBilibiliDomainUrl } from '../../../common/external-url';
+import {
+  BILI_REFERER,
+  BILI_SOURCE_MID,
+  BILI_UA,
+  biliHeaders,
+  cleanTitle,
+  durToSec,
+  isAllowedUploader,
+  requestBili,
+  wbiSignedQuery,
+} from './bili-http';
 
 export interface BiliAccount {
   loggedIn: boolean;
@@ -66,56 +78,6 @@ interface CacheEntry {
   createdAt: string;
 }
 
-interface HttpResult {
-  status: number;
-  headers: Record<string, string | string[] | undefined>;
-  body: Buffer;
-}
-
-const UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
-const BILI_REFERER = 'https://www.bilibili.com/';
-/** B 站音源唯一来源：lldazell（B 站 UID 1041772184） */
-const BILI_SOURCE_MID = 1041772184;
-const BILI_SOURCE_NAMES = ['lldazell'];
-function isAllowedUploader(mid: unknown, author?: unknown): boolean {
-  const id = Number(mid);
-  if (Number.isFinite(id) && id > 0) return id === BILI_SOURCE_MID;
-  // 兼容没有 mid 字段的旧缓存/旧数据：仅认已知昵称
-  return BILI_SOURCE_NAMES.includes(String(author ?? '').trim().toLowerCase());
-}
-/** B 站 WBI 签名混淆表（官方 web 端同款） */
-const WBI_MIXIN_TABLE = [
-  46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35, 27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
-  37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4, 22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44,
-  52,
-];
-const BANNED = /翻唱|cover|伴奏|off\s*vocal|纯音乐|钢琴|吉他|指弹|架子鼓|教学|乐谱|谱|卡拉ok|ktv|鬼畜|混剪|片段|试听|音源|提取|无损|扒带|remix|串烧|合集/i;
-
-function cleanTitle(s: string): string {
-  return String(s || '')
-    .replace(/<[^>]+>/g, '')
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, '&')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .trim();
-}
-
-const norm = (s: string): string =>
-  String(s || '')
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[\s\u3000·・、,，。.!！?？「」『』【】()（）\-–—_/\\]/g, '');
-
-function durToSec(d: string | number): number {
-  if (typeof d === 'number') return d;
-  const parts = String(d || '').split(':').map(Number);
-  if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return 0;
-}
-
 @Injectable()
 export class BiliService {
   private accountCache: { at: number; value: BiliAccount } | null = null;
@@ -131,7 +93,6 @@ export class BiliService {
   private bootCookie = '';
   private bootCookieAt = 0;
   private bootPending: Promise<string> | null = null;
-  private lastSearchAt = 0;
   private wbiKeysCache: { img: string; sub: string; at: number } | null = null;
   private spaceCache: { at: number; list: BiliCandidate[] } | null = null;
   private spaceRefresh: Promise<void> | null = null;
@@ -207,7 +168,7 @@ export class BiliService {
     this.bootPending = (async () => {
       let cookie = '';
       try {
-        const r = await this.request('https://api.bilibili.com/x/frontend/finger/spi', this.biliHeaders());
+        const r = await requestBili('https://api.bilibili.com/x/frontend/finger/spi', biliHeaders());
         if (r.status === 200) {
           const j = JSON.parse(r.body.toString('utf8')) as { code?: number; data?: { b_3?: string; b_4?: string } };
           if (j.code === 0 && j.data?.b_3) {
@@ -219,7 +180,7 @@ export class BiliService {
       }
       if (!cookie) {
         try {
-          const r = await this.request('https://www.bilibili.com/', this.biliHeaders());
+          const r = await requestBili('https://www.bilibili.com/', biliHeaders());
           const set = r.headers['set-cookie'];
           const lines = Array.isArray(set) ? set : set ? [set] : [];
           const parts: string[] = [];
@@ -244,81 +205,8 @@ export class BiliService {
     return this.bootPending;
   }
 
-  private biliHeaders(cookie = '', referer = BILI_REFERER): Record<string, string> {
-    const h: Record<string, string> = {
-      'User-Agent': UA,
-      Referer: referer,
-      Origin: 'https://www.bilibili.com',
-      Accept: '*/*',
-    };
-    if (cookie) h.Cookie = cookie;
-    return h;
-  }
-
-  /** 只往 B 站自己的域名带 Cookie；CDN/重定向目标即使收到 headers 也去不掉这里删。 */
-  private headersForUrl(headers: Record<string, string>, url: string): Record<string, string> {
-    const safe = { ...headers };
-    let host = '';
-    try {
-      host = new URL(url).hostname.toLowerCase();
-    } catch {
-      /* 交给 https.get 报错 */
-    }
-    if (safe.Cookie && !(host === 'bilibili.com' || host.endsWith('.bilibili.com'))) delete safe.Cookie;
-    return safe;
-  }
-
-  private request(url: string, headers: Record<string, string>, timeoutMs = 15000, redirects = 4): Promise<HttpResult> {
-    return new Promise((resolve, reject) => {
-      let done = false;
-      const finish = (fn: () => void): void => {
-        if (done) return;
-        done = true;
-        fn();
-      };
-      const req = https.get(url, { headers: this.headersForUrl(headers, url), timeout: timeoutMs }, (r) => {
-        const status = r.statusCode || 0;
-        if ([301, 302, 303, 307, 308].includes(status) && r.headers.location && redirects > 0) {
-          r.resume();
-          let nextUrl: URL;
-          try {
-            nextUrl = new URL(r.headers.location, url);
-          } catch {
-            finish(() => reject(new Error('重定向地址无效')));
-            return;
-          }
-          if (nextUrl.protocol !== 'https:') {
-            finish(() => reject(new Error('拒绝非 HTTPS 重定向')));
-            return;
-          }
-          const next = nextUrl.href;
-          finish(() => {
-            this.request(next, headers, timeoutMs, redirects - 1).then(resolve, reject);
-          });
-          return;
-        }
-        const chunks: Buffer[] = [];
-        let bytes = 0;
-        r.on('data', (c: Buffer) => {
-          bytes += c.length;
-          if (bytes > 8 * 1024 * 1024) {
-            r.destroy(new Error('响应过大'));
-            return;
-          }
-          chunks.push(c);
-        });
-        r.on('end', () => finish(() => resolve({ status, headers: r.headers, body: Buffer.concat(chunks) })));
-        r.on('error', (e) => finish(() => reject(e)));
-      });
-      req.on('timeout', () => {
-        req.destroy(new Error('timeout'));
-      });
-      req.on('error', (e) => finish(() => reject(e)));
-    });
-  }
-
   private async getJson(url: string, cookie = ''): Promise<Record<string, unknown>> {
-    const r = await this.request(url, this.biliHeaders(cookie));
+    const r = await requestBili(url, biliHeaders(cookie));
     if (r.status !== 200) throw new Error('HTTP ' + r.status);
     const text = r.body.toString('utf8');
     try {
@@ -374,7 +262,7 @@ export class BiliService {
       webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true },
     });
     // 用普通 Chrome UA 打开登录页，避免 B 站把 Electron 识别为不受支持的浏览器
-    win.webContents.setUserAgent(UA);
+    win.webContents.setUserAgent(BILI_UA);
     let shown = false;
     const showOnce = (): void => {
       if (shown || win.isDestroyed()) return;
@@ -384,8 +272,11 @@ export class BiliService {
     win.once('ready-to-show', showOnce);
     win.webContents.once('did-finish-load', showOnce);
     win.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/i.test(url)) void win.loadURL(url);
+      if (isBilibiliDomainUrl(url)) void win.loadURL(url);
       return { action: 'deny' };
+    });
+    win.webContents.on('will-navigate', (event, url) => {
+      if (!isBilibiliDomainUrl(url)) event.preventDefault();
     });
 
     return new Promise((resolve) => {
@@ -603,12 +494,7 @@ export class BiliService {
         platform: 'web',
         wts: Math.floor(Date.now() / 1000),
       };
-      const mix = WBI_MIXIN_TABLE.map((i) => (wk.img + wk.sub)[i]).join('').slice(0, 32);
-      const query = Object.keys(params)
-        .sort()
-        .map((k) => `${encodeURIComponent(k)}=${encodeURIComponent(String(params[k]).replace(/[!'()*]/g, ''))}`)
-        .join('&');
-      const w_rid = crypto.createHash('md5').update(query + mix).digest('hex');
+      const query = wbiSignedQuery(params, wk.img, wk.sub);
       type SpacePage = {
         code?: number;
         message?: string;
@@ -617,14 +503,9 @@ export class BiliService {
       let j: SpacePage | null = null;
       for (let attempt = 0; attempt < 4; attempt++) {
         const ck = attempt === 0 ? cookie : await this.bootstrapCookie();
-        const r = await this.request(
-          `https://api.bilibili.com/x/space/wbi/arc/search?${query}&w_rid=${w_rid}`,
-          {
-            'User-Agent': UA,
-            Referer: `https://space.bilibili.com/${BILI_SOURCE_MID}/video`,
-            Accept: '*/*',
-            Cookie: ck,
-          },
+        const r = await requestBili(
+          `https://api.bilibili.com/x/space/wbi/arc/search?${query}`,
+          biliHeaders(ck, `https://space.bilibili.com/${BILI_SOURCE_MID}/video`),
           15000,
         );
         if (r.status === 412 || r.status === 403) {
@@ -800,7 +681,7 @@ export class BiliService {
     try {
       await new Promise<void>((resolve, reject) => {
       // 音频直链通常在 CDN 上：只带 UA/Referer，绝不把 B 站会话 Cookie 发过去。
-      const req = https.get(url, { headers: this.biliHeaders('', referer), timeout: 30000 }, (r) => {
+      const req = https.get(url, { headers: biliHeaders('', referer), timeout: 30000 }, (r) => {
         const status = r.statusCode || 0;
         if ([301, 302, 303, 307, 308].includes(status) && r.headers.location) {
           r.resume();

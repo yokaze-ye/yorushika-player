@@ -3,7 +3,12 @@ import catalogJson from '../data/catalog.json';
 import { api } from './api';
 import { applyLangPreference, t } from './i18n';
 import { loadPrefs, savePrefs } from './prefs';
-import type { AboutInfo, Album, BiliAccount, BiliResolveResult, Catalog, LibrarySnapshot, Track, ViewName } from './types';
+import { bili, clearBiliCache, loadBiliStatus, loginBili, logoutBili, setBiliMode, setBiliSource } from './bili-state';
+import { toast, toastMsg } from './toast';
+import type { AboutInfo, Album, BiliResolveResult, Catalog, LibrarySnapshot, Track, ViewName } from './types';
+
+export { bili, clearBiliCache, loadBiliStatus, loginBili, logoutBili, setBiliMode, setBiliSource };
+export { toast, toastMsg };
 
 export const catalog = catalogJson as unknown as Catalog;
 
@@ -128,9 +133,6 @@ export function activeListName(): string {
   return player.queue.length ? t('list.queue') : t('list.work');
 }
 
-export const toastMsg = ref('');
-let toastTimer = 0;
-
 /** 版本号（来自 /api/version，左下角与设置面板都显示它） */
 export const appVersion = ref('');
 export const about = ref<AboutInfo | null>(null);
@@ -149,43 +151,6 @@ export async function loadVersion(): Promise<void> {
 }
 
 /* ---------------- B 站音源 / 账号 ---------------- */
-export const bili = reactive<{
-  enabled: boolean;
-  /** 音源模式：mix = 本地优先混合；bili = 仅使用 B 站音源 */
-  mode: 'mix' | 'bili';
-  account: BiliAccount;
-  cache: { count: number; bytes: number };
-  loading: boolean;
-}>({
-  enabled: (() => {
-    try {
-      return localStorage.getItem('yorushika.biliSource') === '1';
-    } catch {
-      return false;
-    }
-  })(),
-  mode: (() => {
-    try {
-      return localStorage.getItem('yorushika.biliMode') === 'bili' ? 'bili' : 'mix';
-    } catch {
-      return 'mix';
-    }
-  })(),
-  account: { loggedIn: false },
-  cache: { count: 0, bytes: 0 },
-  loading: false,
-});
-
-export async function loadBiliStatus(): Promise<void> {
-  try {
-    const s = await api.biliStatus();
-    bili.account = s.account;
-    bili.cache = s.cache;
-  } catch {
-    /* 服务未就绪 */
-  }
-}
-
 /**
  * 启动时从主进程读取持久化偏好并覆盖模块初始化时的默认值。
  * 本地服务的端口每次启动都可能变化，所以不能把 localStorage 当跨启动存储。
@@ -196,66 +161,6 @@ export async function hydratePreferences(): Promise<void> {
   if (typeof p.biliSource === 'boolean') bili.enabled = p.biliSource;
   if (p.biliMode === 'mix' || p.biliMode === 'bili') bili.mode = p.biliMode;
   if (p.cdEngine === 'mci' || p.cdEngine === 'wav') cdPrefs.engine = p.cdEngine;
-}
-
-export function setBiliSource(on: boolean): void {
-  bili.enabled = !!on;
-  try {
-    localStorage.setItem('yorushika.biliSource', on ? '1' : '0');
-  } catch {
-    /* 忽略 */
-  }
-  void savePrefs({ biliSource: bili.enabled });
-  if (on) void loadBiliStatus();
-  toast(on ? t('toast.biliSourceOn') : t('toast.biliSourceOff'));
-}
-
-export function setBiliMode(mode: 'mix' | 'bili'): void {
-  bili.mode = mode === 'bili' ? 'bili' : 'mix';
-  try {
-    localStorage.setItem('yorushika.biliMode', bili.mode);
-  } catch {
-    /* 忽略 */
-  }
-  void savePrefs({ biliMode: bili.mode });
-  toast(bili.mode === 'bili' ? t('toast.biliModeBili') : t('toast.biliModeMix'));
-}
-
-export async function loginBili(): Promise<void> {
-  if (bili.loading) return;
-  bili.loading = true;
-  try {
-    const r = await api.biliLogin();
-    await loadBiliStatus();
-    if (r.ok) toast(r.account?.uname ? `${t('toast.biliLoggedInAs')}${r.account.uname}` : t('toast.biliLoginOk'));
-    else if (r.error) toast(r.error);
-  } catch {
-    toast(t('toast.biliLoginOpenFail'));
-  } finally {
-    bili.loading = false;
-  }
-}
-
-export async function logoutBili(): Promise<void> {
-  try {
-    const s = await api.biliLogout();
-    bili.account = s.account;
-    bili.cache = s.cache;
-    toast(t('toast.biliLogoutOk'));
-  } catch {
-    toast(t('toast.biliLogoutFail'));
-  }
-}
-
-export async function clearBiliCache(): Promise<void> {
-  try {
-    const s = await api.biliClearCache();
-    bili.account = s.account;
-    bili.cache = s.cache;
-    toast(t('toast.biliCacheCleared'));
-  } catch {
-    toast(t('toast.biliCacheClearFail'));
-  }
 }
 
 export async function toggleFullscreen(on?: boolean): Promise<void> {
@@ -294,12 +199,6 @@ export function setCaptionColor(color: string, ms = 0, theme?: CaptionTheme): vo
 
 export function setCaption(theme: CaptionTheme, ms = 1900): void {
   setCaptionColor(CAPTION_COLORS[theme], ms);
-}
-
-export function toast(msg: string, ms = 2200): void {
-  toastMsg.value = msg;
-  window.clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => (toastMsg.value = ''), ms);
 }
 
 export const hasLocal = (title: string): boolean => !!lib.map[title];
@@ -604,7 +503,6 @@ async function startPlayback(title: string): Promise<void> {
   if (!file) {
     // 本地没有：先看用户是否允许用 B 站音源
     if (bili.enabled) {
-      const mv = mvFor(title);
       const res = await api.biliResolve(title);
       if (res.ok) {
         await playResolvedOnline(title, res);
@@ -637,7 +535,6 @@ async function startPlayback(title: string): Promise<void> {
     // 本地文件可能被移动/删除，或格式不支持：启用了 B 站音源就自动接上，
     // 不能因为一条过期映射就让整首歌播不了。
     if (bili.enabled) {
-      const mv = mvFor(title);
       const res = await api.biliResolve(title);
       if (res.ok) {
         await playResolvedOnline(title, res);

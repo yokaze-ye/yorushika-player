@@ -11,6 +11,9 @@ import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey
 import { rankBiliCandidates } from '../src/common/bili-rank.ts';
 import { compareVersions, evaluateUpdate } from '../src/common/update.ts';
 import { isOfficialReleaseAssetUrl } from '../src/common/update-url.ts';
+import { isAllowedExternalUrl, isBilibiliDomainUrl } from '../src/common/external-url.ts';
+import { sanitizeTiming } from '../src/main/modules/server/lyric-timing-store.ts';
+import { cleanTitle, durToSec, isAllowedUploader, wbiSignedQuery } from '../src/main/modules/bili/bili-http.ts';
 
 const baseState = { ...defaultState(), volume: 0.35, lastTitle: '藍二乗', position: 12.5, mode: 2, queue: ['藍二乗'] };
 
@@ -173,4 +176,64 @@ test('update URL: 只允许本仓库指定 tag 的 Release 资产', () => {
   assert.equal(isOfficialReleaseAssetUrl('https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/../x.zip'), false);
   assert.equal(isOfficialReleaseAssetUrl('https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/a/b.zip'), false);
   assert.equal(isOfficialReleaseAssetUrl('https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/x.zip?x=1'), false);
+});
+
+test('external URL: 只放行 B 站页面与本仓库官方更新资产', () => {
+  const asset = 'https://github.com/Yokaze-ye/yorushika-player/releases/download/v1.2.0/yorushika-player-1.2.0-win-x64.zip';
+  assert.equal(isAllowedExternalUrl(asset), true);
+  assert.equal(isAllowedExternalUrl('https://www.bilibili.com/video/BV1test'), true);
+  assert.equal(isAllowedExternalUrl('https://space.bilibili.com/1041772184'), true);
+  assert.equal(isAllowedExternalUrl('https://search.bilibili.com/upuser?keyword=x'), true);
+  for (const bad of [
+    'http://www.bilibili.com/video/BV1test',
+    'https://www.bilibili.com.evil.test/video/BV1test',
+    'https://bilibili.com.evil.test/',
+    'https://evil.test/?https://www.bilibili.com/',
+    'https://www.bilibili.com:444/video/BV1test',
+    'https://user:pass@www.bilibili.com/video/BV1test',
+    'https://github.com/Yokaze-ye/yorushika-player/releases/latest',
+    'https://github.com/evil/repo/releases/download/v1.2.0/app.zip',
+    'javascript:alert(1)',
+    '',
+    null,
+  ]) {
+    assert.equal(isAllowedExternalUrl(bad), false, String(bad));
+  }
+});
+
+test('lyric timing store: 清理不可信数值/排序锚点/默认恒等', () => {
+  assert.deepEqual(sanitizeTiming({ offset: '0.5', scale: 2, anchors: [{ l: 3, a: 2 }, { l: 1, a: 1 }], mode: 'manual' }), {
+    offset: 0.5,
+    scale: 2,
+    anchors: [{ l: 1, a: 1 }, { l: 3, a: 2 }],
+    mode: 'manual',
+  });
+  assert.deepEqual(sanitizeTiming({}), { offset: 0, scale: 1 });
+  assert.deepEqual(sanitizeTiming({ scale: 0, mode: 'bad' }), { offset: 0, scale: 1 });
+  assert.equal(sanitizeTiming(null), null);
+  assert.equal(sanitizeTiming([]), null);
+  const many = sanitizeTiming({ anchors: Array.from({ length: 600 }, (_, i) => ({ l: i, a: i })) });
+  assert.equal(many.anchors.length, 500);
+});
+
+test('B 站登录窗口：只允许 HTTPS 的 bilibili.com 子域', () => {
+  for (const ok of ['https://passport.bilibili.com/login', 'https://account.bilibili.com/account/home', 'https://bilibili.com/']) {
+    assert.equal(isBilibiliDomainUrl(ok), true, ok);
+  }
+  for (const bad of ['http://passport.bilibili.com/login', 'https://passport.bilibili.com.evil.test/', 'https://evil.test/?bilibili.com', 'https://passport.bilibili.com:444/login', 'javascript:alert(1)']) {
+    assert.equal(isBilibiliDomainUrl(bad), false, bad);
+  }
+});
+
+test('Bili helpers: 来源 UID / 标题清洗 / 时长 / WBI 签名', () => {
+  assert.equal(isAllowedUploader(1041772184), true);
+  assert.equal(isAllowedUploader('lldazell'), false);
+  assert.equal(isAllowedUploader(0, 'LLDAZELL'), true);
+  assert.equal(isAllowedUploader(123), false);
+  assert.equal(cleanTitle(' <b>夜</b> &amp; &quot;鹿&quot; '), '夜 & "鹿"');
+  assert.equal(durToSec('03:05'), 185);
+  assert.equal(durToSec('1:02:03'), 3723);
+  assert.equal(durToSec(42), 42);
+  const query = wbiSignedQuery({ ps: 50, mid: 1041772184, pn: 1 }, 'imgkey', 'subkey');
+  assert.match(query, /^mid=1041772184&pn=1&ps=50&w_rid=[a-f0-9]{32}$/);
 });

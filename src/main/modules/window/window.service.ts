@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { AppLogger } from '../../core/logger.service';
 import { APP_PATHS, type AppPaths } from '../../core/paths';
+import { isAllowedExternalUrl } from '../../../common/external-url';
 
 export interface CreateWindowOptions {
   /** 要加载的地址：开发模式是 Vite dev server，生产模式是本地服务 */
@@ -96,13 +97,7 @@ export class WindowService {
     });
 
     this.win.webContents.setWindowOpenHandler(({ url }) => {
-      if (/^https?:/i.test(url)) {
-        try {
-          void shell.openExternal(url);
-        } catch {
-          /* 忽略 */
-        }
-      }
+      if (isAllowedExternalUrl(url)) void shell.openExternal(url).catch(() => undefined);
       return { action: 'deny' };
     });
 

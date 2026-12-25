@@ -1,6 +1,7 @@
-﻿# Yorushika Player — 质量加固验证记录
+# Yorushika Player — 质量加固验证记录
 
-当前部署：1.2.0 win-x64，构建 `ed5e9ed7482af565`（2026-12-24 20:24），随包 lldazell 投稿快照 110 条
+当前已部署：1.2.0 win-x64，构建 `eb256961b8c4c251`（2026-12-25 19:30），随包 lldazell 投稿快照 110 条。
+本页的代码清理验证（2026-12-25 晚）尚未重新打包或覆盖部署。
 
 ## 已完成的改动
 
@@ -16,7 +17,8 @@
 | 播放状态 | `state.json` schemaVersion 1、原子写、损坏备份；恢复音量/模式/队列/上次本地曲目与进度，不自动播放 |
 | 错误提示 | `ActionFailure {ok,code,message,retryable}`；手动匹配成功/失败以服务端 `ok` 为准；CD 全抓轨只在全部成功提示完成；手动匹配错误三语化 |
 | 日志与诊断 | 脱敏、2MB 轮转、`/api/diagnostics`、设置页导出诊断包（不含路径/曲名） |
-| 离线测试 | `tests/unit.mjs` 10 条表驱动用例（state/redact/error/lyricTiming/matcher/UPDATE manifest/LRC/Bili ranking） |
+| 测试 | 单测 16 组；离线界面回归 32 项（不访问外部网络、不读取真实歌词缓存）；联网回归 12 项；共 44 项，见 `tests/README.md` |
+| 安全边界 | 外部链接与登录弹窗统一 HTTPS 域名白名单；调试验收钩子只存在于开发/显式测试构建，生产产物自动检查无钩子 |
 | 发布门禁 | `build/release-gate.mjs`：dist 引用完整、无未引用资源、manifest/zip/sha 一致；`--installed` 逐文件 SHA-256 对照安装目录 |
 | 第三方清单 | `build/make-notices.mjs` 生成 `THIRD_PARTY_NOTICES.md`、`sbom.cdx.json` |
 | 更新完整性工具 | `build/update-manifest.mjs`（Ed25519 签名/验签）、`build/verify-update-artifact.mjs`（验签+SHA/大小） |
@@ -30,27 +32,26 @@
 
 ```powershell
 node node_modules/typescript/bin/tsc -p tsconfig.main.json --noEmit
-node node_modules/vue-tsc/bin/vue-tsc.js --noEmit
+node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.render.json
 node --experimental-transform-types --test tests/unit.mjs
-node tests/run.mjs
-node build/release-gate.mjs --installed "<解压目录>\yorushika-player-1.2.0-win-x64"
+pnpm run build:test
+pnpm run test:offline
+pnpm run test:online
+pnpm run build
 ```
 
-最近一次结果（2026-12-23）：
+最近一次代码验证（2026-12-25，清理后未重新发布）：
 
-- 类型检查通过
-- 离线单测 10/10
-- Electron 集成回归 40/40
-- 发布门禁（含安装目录比对）通过
-- MV 外链封面加载偶发受 hdslb 网络影响；非代码回归
-- B 站空间接口可能 412/-352；客户端会刷新匿名凭据重试，失败继续用本地快照
+- 主进程 `tsc`、渲染层 `vue-tsc` 通过（两层都启用 `noUnusedLocals`）
+- 单测 16/16；离线 E2E 32/32、联网 E2E 12/12；完整回归 44/44
+- 生产构建通过，并确认渲染 JS 中不含 `__yoru` / `__YORU_DEBUG_HOOKS__`
+- 联网回归中 B 站偶发 412 风控；客户端会刷新匿名凭据重试或使用本地快照
 
 ## 外部前置条件（当前无法在代码内完成）
 
 - **Authenticode 代码签名**：需要购买/申请受信任代码签名证书
 - **独立公钥指纹渠道**：需要正式源码仓库/官网等发布渠道；目前自签 Ed25519 可验证归档一致性，但不是独立信任根
-- **在线更新服务**：需要 HTTPS 分发服务器；当前只实现了清单签名/验签与下载包校验工具，未接下载—原子替换—失败回滚的运行时 GUI
-- **公开源码仓库**：源码在本机可构建，但尚未公开托管
+- **自动安装器**：目前应用只检查签名清单并打开官方资产浏览器下载，不做应用内下载、覆盖或回滚安装
 - **真实 CD 硬件验证**：需多台 Windows 机器 + 真实音频 CD
 - **任务中心、全接口错误码**：仍是后续任务
 

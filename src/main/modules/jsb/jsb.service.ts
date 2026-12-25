@@ -5,6 +5,7 @@ import { AppLogger } from '../../core/logger.service';
 import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { VersionService } from '../version/version.service';
 import { WindowService } from '../window/window.service';
+import { isAllowedExternalUrl } from '../../../common/external-url';
 
 /**
  * JSB 桥：渲染层统一走 `window.yoru.call(channel, payload)`。
@@ -94,7 +95,10 @@ export class JsbService implements OnModuleInit {
           return { ok: true };
         case 'shell.openExternal': {
           const url = String(req.payload ?? '');
-          if (!/^https?:\/\//i.test(url)) return { ok: false, error: 'only http(s) allowed' };
+          if (!isAllowedExternalUrl(url)) {
+            this.log.warn('JSB 拒绝非白名单外链');
+            return { ok: false, error: 'external url not allowed' };
+          }
           await shell.openExternal(url);
           return { ok: true };
         }

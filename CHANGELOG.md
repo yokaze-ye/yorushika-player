@@ -1,5 +1,14 @@
 # Changelog
 
+## 未发布 — 代码质量清理
+
+- 删除 10 个未使用符号，主进程（`tsc`）与渲染层（`vue-tsc`）都启用 `noUnusedLocals`；`pnpm run typecheck` 现在同时检查两层
+- 外部链接白名单统一到 `common/external-url.ts`：只允许 B 站页面（www/space/search）与本仓库官方更新资产，JSB 与窗口弹窗拦截共用；B 站登录窗口也限制在 bilibili.com 域名内
+- `window.__yoru` 仅在开发服务器或显式 `--mode test` 构建中挂载；生产构建由 `build/check-prod-bundle.mjs` 自动检查不含调试钩子
+- 拆分大文件：B 站 HTTP/WBI 工具、服务端 HTTP 工具、歌词时间轴存储、B 站账号状态与 toast、NowPlaying 场景特效分别独立成模块
+- 回归夹具改为全合成歌词，不再读取真实用户歌词缓存；单测 16 组，离线 E2E 32 项和联网 E2E 12 项可独立运行（共 44 项）
+- 修复缺失的 `pnpm run dev` 启动器；新增真实 GitHub Actions CI（类型检查、单测、离线 E2E、生产构建与调试钩子检查）；更新测试说明
+
 ## 1.2.0 — 2026-12-23
 
 首个公开维护版本，汇总 1.1.16 期间的全部加固：

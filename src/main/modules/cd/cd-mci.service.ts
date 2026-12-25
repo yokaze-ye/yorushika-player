@@ -45,8 +45,6 @@ export class CdMciService implements OnModuleDestroy {
   private rl: Interface | null = null;
   private waiters: Waiter[] = [];
   private opened = false;
-  private drive = '';
-  private totalMs = 0;
   private currentTrack = 0;
   private startMs = 0;
   private endMs = 0;
@@ -126,8 +124,6 @@ export class CdMciService implements OnModuleDestroy {
     this.rl = null;
     this.child = null;
     this.opened = false;
-    this.drive = '';
-    this.totalMs = 0;
     this.currentTrack = 0;
     this.startMs = 0;
     this.endMs = 0;
@@ -239,8 +235,6 @@ export class CdMciService implements OnModuleDestroy {
             if (end <= start) end = start + Math.max(1000, tocMs[idx] || 1000);
             const r = await this.cmd(`play ${start} ${end}`);
             if (r.ok === true) {
-              this.drive = st.disc.drive;
-              this.totalMs = mciTotalMs;
               this.opened = true;
               this.currentTrack = track;
               this.startMs = start;

@@ -11,136 +11,15 @@ import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { LibraryService, type ImportResult } from '../library/library.service';
 import { PreferencesService } from '../preferences/preferences.service';
 import { UpdateService } from '../update/update.service';
-import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey, parseLrc } from '../../../common/lyrics';
+import { durationMatches, isInstrumentalNotice, lyricTitleKey, normKey, parseLrc } from '../../../common/lyrics';
 import { FuriganaService, type FuriganaSeg } from '../furigana/furigana.service';
 import { BiliService } from '../bili/bili.service';
 import { CdService } from '../cd/cd.service';
 import { CdMciService } from '../cd/cd-mci.service';
 import { VersionService } from '../version/version.service';
 import { WindowService } from '../window/window.service';
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.mjs': 'text/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.txt': 'text/plain; charset=utf-8',
-  '.tsv': 'text/plain; charset=utf-8',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.svg': 'image/svg+xml',
-  '.ico': 'image/x-icon',
-  '.woff': 'font/woff',
-  '.woff2': 'font/woff2',
-  '.mp3': 'audio/mpeg',
-  '.flac': 'audio/flac',
-  '.m4a': 'audio/mp4',
-  '.wav': 'audio/wav',
-  '.ogg': 'audio/ogg',
-  '.oga': 'audio/ogg',
-  '.opus': 'audio/ogg',
-  '.aac': 'audio/aac',
-  '.wma': 'audio/x-ms-wma',
-};
-
-function mimeOf(p: string): string {
-  return MIME[path.extname(p).toLowerCase()] ?? 'application/octet-stream';
-}
-
-function readBody(req: http.IncomingMessage, limit = 300 * 1024 * 1024): Promise<Buffer> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on('data', (c: Buffer) => {
-      size += c.length;
-      if (size > limit) {
-        reject(new Error('body too large'));
-        req.destroy();
-        return;
-      }
-      chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
-  });
-}
-
-function sendJson(res: http.ServerResponse, obj: unknown, status = 200): void {
-  const body = Buffer.from(JSON.stringify(obj), 'utf8');
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': body.length,
-    'Cache-Control': 'no-store',
-  });
-  res.end(body);
-}
-
-function sendText(res: http.ServerResponse, text: string, status = 200, type = 'text/plain; charset=utf-8'): void {
-  const body = Buffer.from(String(text), 'utf8');
-  res.writeHead(status, { 'Content-Type': type, 'Content-Length': body.length, 'Cache-Control': 'no-store' });
-  res.end(body);
-}
-
-function serveFile(req: http.IncomingMessage, res: http.ServerResponse, filePath: string): void {
-  let st: fs.Stats;
-  try {
-    st = fs.statSync(filePath);
-  } catch {
-    sendText(res, 'not found', 404);
-    return;
-  }
-  if (!st.isFile()) {
-    sendText(res, 'not found', 404);
-    return;
-  }
-  const type = mimeOf(filePath);
-  const range = req.headers.range;
-  if (range) {
-    const m = /^bytes=(\d*)-(\d*)$/.exec(String(range).trim());
-    if (m) {
-      let start = m[1] === '' ? NaN : parseInt(m[1], 10);
-      let end = m[2] === '' ? NaN : parseInt(m[2], 10);
-      if (!isFinite(start) && isFinite(end)) {
-        start = Math.max(0, st.size - end);
-        end = st.size - 1;
-      }
-      if (!isFinite(start)) start = 0;
-      if (!isFinite(end) || end >= st.size) end = st.size - 1;
-      if (start > end || start >= st.size) {
-        res.writeHead(416, { 'Content-Range': 'bytes */' + st.size });
-        res.end();
-        return;
-      }
-      res.writeHead(206, {
-        'Content-Type': type,
-        'Content-Length': end - start + 1,
-        'Content-Range': 'bytes ' + start + '-' + end + '/' + st.size,
-        'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-store',
-      });
-      if (req.method === 'HEAD') {
-        res.end();
-        return;
-      }
-      fs.createReadStream(filePath, { start, end }).pipe(res);
-      return;
-    }
-  }
-  res.writeHead(200, {
-    'Content-Type': type,
-    'Content-Length': st.size,
-    'Accept-Ranges': 'bytes',
-    'Cache-Control': 'no-store',
-  });
-  if (req.method === 'HEAD') {
-    res.end();
-    return;
-  }
-  fs.createReadStream(filePath).pipe(res);
-}
+import { readBody, sendJson, sendText, serveFile } from './server-http';
+import { LyricTimingStore } from './lyric-timing-store';
 
 /**
  * 本地 HTTP 服务：页面（打包后）+ 曲库 API + Range 音频流。
@@ -150,6 +29,7 @@ function serveFile(req: http.IncomingMessage, res: http.ServerResponse, filePath
 export class ServerService {
   private server: http.Server | null = null;
   private port = 0;
+  private readonly lyricTiming: LyricTimingStore;
   /** 每个应用实例随机的会话令牌；通过 HttpOnly/SameSite 同源 Cookie 发给本地页面。 */
   private readonly sessionToken = randomBytes(32).toString('base64url');
 
@@ -165,7 +45,9 @@ export class ServerService {
     @Inject(BiliService) private readonly bili: BiliService,
     @Inject(CdService) private readonly cd: CdService,
     @Inject(CdMciService) private readonly cdMci: CdMciService,
-  ) {}
+  ) {
+    this.lyricTiming = new LyricTimingStore(path.join(paths.dataDir, 'lyric-timing.json'));
+  }
 
   get apiBase(): string {
     return `http://127.0.0.1:${this.port}`;
@@ -359,9 +241,9 @@ export class ServerService {
       if (p === '/api/lyric-timing') {
         if (req.method === 'POST') {
           const data = (await this.jsonBody(req)) as { key?: string; timing?: unknown };
-          return sendJson(res, this.saveLyricTiming(String(data.key ?? ''), data.timing));
+    return sendJson(res, this.lyricTiming.save(String(data.key ?? ''), data.timing));
         }
-        return sendJson(res, { timing: this.readLyricTiming(q.get('key') ?? '') });
+    return sendJson(res, { timing: this.lyricTiming.read(q.get('key') ?? '') });
       }
 
       if (p === '/api/lives') return sendJson(res, this.readLives());
@@ -473,55 +355,7 @@ export class ServerService {
   private lyricsMem = new Map<string, LyricsResult>();
   private lyricsPending = new Map<string, Promise<LyricsResult>>();
   private furiganaMem = new Map<string, { hash: number; lines: FuriganaSeg[][] }>();
-  private timingStoreCache: { mtimeMs: number; data: Record<string, LyricTimingData> } | null = null;
   private livesCache: { mtime: number; data: unknown } | null = null;
-
-  /* ---------------- 歌词时间轴（本地/在线/CD 通用，按音源 key 保存） ---------------- */
-
-  private lyricTimingPath(): string {
-    return path.join(this.paths.dataDir, 'lyric-timing.json');
-  }
-
-  private readTimingStore(): Record<string, LyricTimingData> {
-    try {
-      const f = this.lyricTimingPath();
-      const st = fs.statSync(f);
-      if (this.timingStoreCache && this.timingStoreCache.mtimeMs === st.mtimeMs) return this.timingStoreCache.data;
-      const j = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, '')) as unknown;
-      const data = j && typeof j === 'object' && !Array.isArray(j) ? (j as Record<string, LyricTimingData>) : {};
-      this.timingStoreCache = { mtimeMs: st.mtimeMs, data };
-      return data;
-    } catch {
-      this.timingStoreCache = null;
-      return {};
-    }
-  }
-
-  readLyricTiming(key: string): LyricTimingData | null {
-    if (!key) return null;
-    return this.readTimingStore()[key] ?? null;
-  }
-
-  saveLyricTiming(key: string, timing: unknown): { ok: boolean; timing?: LyricTimingData | null; error?: string } {
-    if (!key || key.length > 400) return { ok: false, error: 'bad key' };
-    const store = this.readTimingStore();
-    if (timing == null) {
-      delete store[key];
-      timing = null;
-    } else {
-      const clean = sanitizeTiming(timing);
-      if (!clean) return { ok: false, error: 'bad timing' };
-      store[key] = clean;
-    }
-    try {
-      fs.mkdirSync(path.dirname(this.lyricTimingPath()), { recursive: true });
-      fs.writeFileSync(this.lyricTimingPath(), JSON.stringify(store, null, 2), 'utf8');
-      this.timingStoreCache = null;
-    } catch (e) {
-      return { ok: false, error: (e as Error).message };
-    }
-    return { ok: true, timing: timing == null ? null : store[key] };
-  }
 
   /** LIVE 数据：resources/lives.json（改完不用重启，按 mtime 自动重读） */
   private readLives(): unknown {
@@ -899,38 +733,6 @@ interface LyricsResult {
   /** 这份本地歌词缓存对应的实际音频时长（秒） */
   audioDuration?: number;
   lines: LyricLine[];
-}
-
-interface LyricTimingData {
-  offset?: number;
-  scale?: number;
-  anchors?: Array<{ l: number; a: number }>;
-  mode?: string;
-}
-
-function sanitizeTiming(value: unknown): LyricTimingData | null {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-  const o = value as Record<string, unknown>;
-  const out: LyricTimingData = {};
-  const offset = Number(o.offset);
-  if (Number.isFinite(offset)) out.offset = offset;
-  const scale = Number(o.scale);
-  if (Number.isFinite(scale) && scale > 0.1 && scale < 10) out.scale = scale;
-  if (Array.isArray(o.anchors)) {
-    out.anchors = o.anchors
-      .map((x) => ({ l: Number((x as Record<string, unknown>)?.l), a: Number((x as Record<string, unknown>)?.a) }))
-      .filter((x) => Number.isFinite(x.l) && Number.isFinite(x.a))
-      .sort((x, y) => x.l - y.l)
-      .slice(0, 500);
-  }
-  if (o.mode === 'identity' || o.mode === 'duration' || o.mode === 'manual' || o.mode === 'anchors') {
-    out.mode = o.mode;
-  }
-  if (out.offset === undefined && out.scale === undefined && !out.anchors?.length) {
-    out.offset = 0;
-    out.scale = 1;
-  }
-  return out;
 }
 
 /** 简单字符串哈希，用来判断歌词有没有换过 */

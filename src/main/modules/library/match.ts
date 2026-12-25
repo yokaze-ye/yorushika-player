@@ -103,8 +103,8 @@ export class Matcher {
   private readonly albumNorms: Array<{ key: string; tracks: string[] }>;
 
   constructor(
-    private readonly songs: string[] = [],
-    private readonly albums: AlbumEntry[] = [],
+    songs: string[] = [],
+    albums: AlbumEntry[] = [],
   ) {
     // 曲名/专辑名到规范化的映射是固定的：构造时算一次，避免每首歌、每次扫描重复 Unicode 归一化与正则。
     this.songNorms = songs.map((title) => ({ title, key: normKey(title) }));

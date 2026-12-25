@@ -11,7 +11,7 @@ export class AppLogger {
   private readonly file: string;
   private size = 0;
 
-  constructor(@Inject(APP_PATHS) private readonly paths: AppPaths) {
+  constructor(@Inject(APP_PATHS) paths: AppPaths) {
     this.file = paths.logFile;
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });

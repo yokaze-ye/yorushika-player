@@ -5,6 +5,8 @@
  *
  *   node tests/run.mjs            跑全部
  *   node tests/run.mjs eggs       只跑名字里带 eggs 的
+ *   node tests/run.mjs --offline  只跑不访问外部网络的用例
+ *   node tests/run.mjs --online   只跑依赖网络的 B 站 / 更新检查用例
  */
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,7 +17,9 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ELECTRON = path.join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
 const PORT = Number(process.env.YORU_TEST_PORT || 9666);
 const TMP = path.join(ROOT, 'tests', '.tmp');
-const FILTER = process.argv[2] || '';
+const ARGS = process.argv.slice(2);
+const FILTER = ARGS.find((arg) => !arg.startsWith('--')) || '';
+const MODE = ARGS.includes('--offline') ? 'offline' : ARGS.includes('--online') ? 'online' : 'all';
 
 /* ---------------- fixture ---------------- */
 
@@ -47,6 +51,30 @@ const TRACKS = [
   { title: '春泥棒', seconds: 240 },
 ];
 
+/** 固定的歌词夹具：不读取真实用户缓存，干净机器上也能跑本地歌词回归。 */
+function writeSyntheticLyrics(dataDir) {
+  const lines = [
+    { t: 0.2, x: '夜の風が吹く', tx: '夜风吹过' },
+    { t: 0.8, x: '高架下、この詩を歌う', tx: '高架桥下，唱起这首诗' },
+  ];
+  const variants = [
+    { x: '疾うに過ぎた日々', tx: '早已逝去的日子' },
+    { x: '静かな海を歩く', tx: '走过安静的海边' },
+    { x: '青い空を見上げる', tx: '仰望蓝天' },
+    { x: '今日も風が吹く', tx: '今天风也吹着' },
+  ];
+  for (let i = lines.length; i < 36; i++) {
+    const v = variants[(i - 2) % variants.length];
+    lines.push({ t: 7.4 + (i - 2) * 0.015, x: v.x, tx: v.tx });
+  }
+  fs.mkdirSync(path.join(dataDir, 'lyrics'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dataDir, 'lyrics', '藍二乗.json'),
+    JSON.stringify({ ok: true, src: 'test-fixture', refDuration: 8, lines }),
+    'utf8',
+  );
+}
+
 function makeFixture() {
   const root = path.join(TMP, 'fixture');
   const home = path.join(root, 'home');
@@ -63,15 +91,8 @@ function makeFixture() {
   fs.mkdirSync(path.join(dataDir, 'library'), { recursive: true });
   writeSilentWav(path.join(dataDir, 'library', 'カトレア - ヨルシカ (1).wav'), 2);
 
-  const lyricsSrc = path.join(process.env.LOCALAPPDATA || '', 'YorushikaPlayer', 'data', 'lyrics', '藍二乗.json');
-  if (fs.existsSync(lyricsSrc)) {
-    fs.mkdirSync(path.join(dataDir, 'lyrics'), { recursive: true });
-    // 夹具音频只有 8 秒：把真实缓存复刻过来时同步改成夹具时长，保持「歌词与本地版本匹配」的语义。
-  const fixtureLyrics = JSON.parse(fs.readFileSync(lyricsSrc, 'utf8').replace(/^\uFEFF/, ''));
-  fixtureLyrics.refDuration = 8;
-  delete fixtureLyrics.audioDuration;
-    fs.writeFileSync(path.join(dataDir, 'lyrics', '藍二乗.json'), JSON.stringify(fixtureLyrics), 'utf8');
-  }
+  // 不依赖真实用户的歌词缓存；夹具音频只有 8 秒，歌词参考时长同步设为 8 秒。
+  writeSyntheticLyrics(dataDir);
   // 线上音源的歌词适配用例：固定一份带录音室参考时长的歌词，避免依赖网易云实时接口
   fs.mkdirSync(path.join(dataDir, 'lyrics'), { recursive: true });
   fs.writeFileSync(
@@ -191,7 +212,8 @@ class Cdp {
 
 const cases = [];
 function add(group, name, fn) {
-  cases.push({ group, name, fn });
+  const network = group === 'bili' || group === 'update' || (group === 'mv' && name.includes('封面'));
+  cases.push({ group, name, fn, network });
 }
 function assert(cond, msg) {
   if (!cond) throw new Error(msg || '断言失败');
@@ -979,10 +1001,13 @@ add('i18n', '语言：切到 English，导航与搜索框翻译', async (cdp) =>
   );
   const modeText = await cdp.eval(`document.querySelector('.bili-mode-btn')?.innerText||''`);
   assert(/Local first|Bilibili only/i.test(modeText), '音源模式按钮应翻译：' + modeText);
-  const onlineBadge = await cdp.eval(`document.querySelector('.online-tag')?.innerText||''`);
-  assert(/Online/i.test(onlineBadge), '在线来源按钮应翻译：' + onlineBadge);
-  const policy = await cdp.eval(`document.querySelector('.bili-policy')?.innerText||''`);
-  assert(/2 most recent/i.test(policy), '缓存说明应翻译：' + policy);
+  if (MODE !== 'offline') {
+    // 这两个元素由 B 站音源的在线播放状态生成；离线套件故意跳过联网音源用例，不能要求它们存在。
+    const onlineBadge = await cdp.eval(`document.querySelector('.online-tag')?.innerText||''`);
+    assert(/Online/i.test(onlineBadge), '在线来源按钮应翻译：' + onlineBadge);
+    const policy = await cdp.eval(`document.querySelector('.bili-policy')?.innerText||''`);
+    assert(/2 most recent/i.test(policy), '缓存说明应翻译：' + policy);
+  }
   const aboutToggle = await cdp.eval(`document.querySelector('.about-toggle')?.innerText||''`);
   assert(/Expand/i.test(aboutToggle), '关于折叠按钮应翻译：' + aboutToggle);
   await cdp.eval(`document.querySelector('.about-toggle').click()`);
@@ -1147,6 +1172,18 @@ add('security', '本地 API：无同源会话 Cookie 一律 403', async (cdp) =>
   eq(await cdp.eval(`fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.status)`), 200, '主窗口同源请求正常');
 });
 
+add('security', '外链白名单：非白名单地址在 JSB 被拒绝', async (cdp) => {
+  for (const url of ['https://example.invalid/', 'https://www.bilibili.com.evil.test/', 'javascript:alert(1)', 'http://www.bilibili.com/']) {
+    const ok = await cdp.eval(`window.yoru.call('shell.openExternal',${JSON.stringify(url)}).then(r=>r.ok)`);
+    eq(ok, false, '应拒绝外链：' + url);
+  }
+  eq(
+    await cdp.eval(`window.yoru.call('shell.openExternal','https://github.com/evil/repo/releases/download/v1/app.zip').then(r=>r.ok)`),
+    false,
+    '应拒绝非本仓库更新地址',
+  );
+});
+
 add('media', '外部媒体键：preload 订阅存在，播放/暂停与切歌可用', async (cdp) => {
   eq(await cdp.eval(`typeof window.yoru.onMediaKey`), 'function', 'preload 应提供只读媒体键订阅');
   await cdp.eval(`(async()=>{document.querySelector('.np-back')?.click();await window.__yoru.playTrack('藍二乗',['藍二乗','カトレア'])})()`);
@@ -1191,6 +1228,7 @@ async function main() {
 
   const fixture = makeFixture();
   console.log(`fixture: ${fixture.root}`);
+  console.log(`模式：${MODE === 'offline' ? '仅本地（跳过联网用例）' : MODE === 'online' ? '仅联网用例' : '全部'}`);
 
   const env = {
     ...process.env,
@@ -1207,7 +1245,11 @@ async function main() {
   const results = [];
   try {
     cdp = await Cdp.connect();
+    // CDP 可能先连上正在导航的主窗口；任何模式都先等应用首屏就绪，子集用例才能独立运行。
+    await cdp.waitFor(`document.querySelectorAll('.nav-item').length >= 7 && !!window.yoru && !!window.__yoru`, '应用首屏', 30000);
     for (const c of cases) {
+      if (MODE === 'offline' && c.network) continue;
+      if (MODE === 'online' && !c.network) continue;
       if (FILTER && !`${c.group} ${c.name}`.toLowerCase().includes(FILTER.toLowerCase())) continue;
       const t0 = Date.now();
       try {

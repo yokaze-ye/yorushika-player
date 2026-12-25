@@ -31,8 +31,8 @@ if (window.yoru?.platform === 'linux') {
 
 createApp(App).mount('#app');
 
-// 调试钩子：只在 Electron 壳里挂（方便用 CDP 驱动播放 / 彩蛋 / 队列做验收）
-if (window.yoru) {
+// 调试钩子：只在开发/显式测试构建的 Electron 壳里挂；生产构建会被 Vite 裁掉。
+if (__YORU_DEBUG_HOOKS__ && window.yoru) {
   (window as unknown as Record<string, unknown>).__yoru = {
     playTrack,
     openNowPlaying,

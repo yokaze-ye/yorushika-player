@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Cover from '../components/Cover.vue';
 import { api, type FuriganaSeg, type LyricLine } from '../lib/api';
 import { t } from '../lib/i18n';
+import { useNowPlayingScene } from '../composables/useNowPlayingScene';
 import {
   autoTimingForDuration,
   estimatePlaybackTime,
@@ -21,12 +22,28 @@ import {
   endSeek,
   fmt,
   player,
-  setCaption,
-  setCaptionColor,
   setVolume,
   toast,
   togglePlay,
 } from '../lib/store';
+
+const {
+  sceneOn,
+  skyOn,
+  inkBleed,
+  inkBaked,
+  wrapFade,
+  sakuraSky,
+  inkStyle,
+  washShow,
+  washSettle,
+  petals,
+  checkTimedEgg,
+  enter,
+  leave,
+  resetForTrackChange,
+  replay,
+} = useNowPlayingScene();
 
 /* ---------------- 基本展示 ---------------- */
 const album = computed(() => {
@@ -213,218 +230,13 @@ watch(
   { immediate: true },
 );
 
-/* ---------------- 彩蛋注册表（与旧版一致：按曲名 NFKC 精确匹配） ---------------- */
-type Egg = { kind: 'enter' } | { kind: 'timed'; at: number; duration: number };
-const EGGS: Record<string, Egg> = {
-  藍二乗: { kind: 'enter' },
-  春泥棒: { kind: 'timed', at: 212, duration: 8 },
-};
-const eggKey = (t: string): string =>
-  String(t || '')
-    .normalize('NFKC')
-    .replace(/\s+/g, '')
-    .trim();
-const EGG_BY_KEY: Record<string, Egg> = Object.fromEntries(Object.entries(EGGS).map(([k, v]) => [eggKey(k), v]));
-const eggFor = (t?: string): Egg | null => (t ? EGG_BY_KEY[eggKey(t)] ?? null : null);
-const npEgg = computed(() => eggFor(player.title));
-
-/* ---------------- 场景状态 ---------------- */
-const sceneOn = ref(false);
-const skyOn = ref(false);
-const inkBleed = ref(false);
-const inkBaked = ref(false);
-const wrapFade = ref(false);
-const sakuraSky = ref(false);
-const inkStyle = {
-  backgroundImage: 'url(/ink.png)',
-  backgroundSize: '100% 100%',
-  backgroundPosition: '0 0',
-  backgroundRepeat: 'no-repeat',
-};
-const washShow = ref(false);
-const washSettle = ref(false);
-const petals = ref<Array<Record<string, string>>>([]);
-
-let timers: number[] = [];
-function later(fn: () => void, ms: number): void {
-  timers.push(window.setTimeout(fn, ms));
-}
-function clearTimers(): void {
-  timers.forEach((t) => window.clearTimeout(t));
-  timers = [];
-}
-
-function preloadImage(src: string): Promise<void> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.onload = () => resolve();
-    img.onerror = () => resolve();
-    img.src = src;
-  });
-}
-
-/* ---------------- 墨迹彩蛋（藍二乗） ---------------- */
-function playInkEgg(): void {
-  const egg = npEgg.value;
-  if (!egg || egg.kind !== 'enter') return;
-  clearTimers();
-  sceneOn.value = true;
-  inkBleed.value = false;
-  wrapFade.value = false;
-  skyOn.value = false;
-  void nextTick(() => {
-    // 重新触发 CSS 动画
-    requestAnimationFrame(() => {
-      inkBleed.value = true;
-    });
-  });
-  later(() => {
-    // 墨迹晕开的同时，天空渐变与标题栏一起变蓝：同缓动、同时长
-    skyOn.value = true;
-    setCaptionColor('#5cb3ef', 1900, 'sky');
-    later(() => {
-      wrapFade.value = true;
-    }, 1900);
-  }, 700);
-}
-
-/* ---------------- 春泥棒樱花彩蛋 ---------------- */
-let timedFired = false;
-let prewarmed = false;
-
-function makePetals(n: number): Array<Record<string, string>> {
-  const out: Array<Record<string, string>> = [];
-  for (let i = 0; i < n; i++) {
-    out.push({
-      '--x': (Math.random() * 104 - 2).toFixed(1) + '%',
-      '--s': (10 + Math.random() * 12).toFixed(1) + 'px',
-      '--dur': (5.2 + Math.random() * 2).toFixed(2) + 's',
-      '--delay': (Math.random() * 2.2).toFixed(2) + 's',
-      '--sway': (Math.random() * 260 - 130).toFixed(0) + 'px',
-      '--r0': (Math.random() * 140 - 70).toFixed(0) + 'deg',
-      '--r1': (Math.random() * 460 - 140).toFixed(0) + 'deg',
-      '--o': (0.7 + Math.random() * 0.28).toFixed(2),
-    });
-  }
-  return out;
-}
-
-/** 每片花瓣「起飞时间 + 下落时长」，用来算出整批飘完的时刻 */
-function petalEndMs(p: Record<string, string>): number {
-  return (parseFloat(p['--delay'] || '0') + parseFloat(p['--dur'] || '0')) * 1000;
-}
-
-function playSakuraEgg(egg: Egg & { kind: 'timed' }): void {
-  clearTimers();
-  const total = egg.duration || 8;
-  const dur = Math.max(2, Math.min(total, egg.at + total - (player.current || 0)));
-  sceneOn.value = true;
-  washSettle.value = false;
-  washShow.value = true;
-  sakuraSky.value = false;
-  setCaptionColor('#f9c4d5', 1500, 'sakura');
-
-  const spawned = makePetals(38);
-  petals.value = spawned;
-  const lastFall = Math.max(...spawned.map(petalEndMs));
-
-  // 晕染完成后整页过渡成「上粉下白」，雾层再慢慢化掉
-  later(() => {
-    sakuraSky.value = true;
-    setCaptionColor('#f7a6c4', 1900, 'sakura');
-    later(() => {
-      washSettle.value = true;
-    }, 1500);
-  }, 820);
-
-  // 花瓣不硬切：等每一片都自然落完（动画里已经淡出）再清空节点，粉色背景保留
-  later(() => {
-    petals.value = [];
-    washShow.value = false;
-    washSettle.value = false;
-  }, Math.max(lastFall, dur * 1000) + 400);
-}
-
-function checkTimedEgg(t: number): void {
-  const egg = npEgg.value;
-  if (!egg || egg.kind !== 'timed') return;
-  if (!timedFired && t >= egg.at && t <= egg.at + (egg.duration || 12)) {
-    timedFired = true;
-    playSakuraEgg(egg);
-  }
-  if (!prewarmed && t >= egg.at - 12) {
-    prewarmed = true;
-    void preloadImage('/sakura-wash.png');
-    void preloadImage('/sakura-petal.png');
-  }
-}
-
-/* ---------------- 进场 / 离场 / 换歌 ---------------- */
-function resetScene(): void {
-  clearTimers();
-  sceneOn.value = false;
-  skyOn.value = false;
-  inkBleed.value = false;
-  wrapFade.value = false;
-  sakuraSky.value = false;
-  washShow.value = false;
-  washSettle.value = false;
-  petals.value = [];
-}
-
-function enter(): void {
-  const egg = npEgg.value;
-  if (egg?.kind === 'enter') {
-    void preloadImage('/ink.png').then(() => {
-      inkBaked.value = true;
-    });
-    later(() => {
-      if (npEgg.value === egg && !sceneOn.value) playInkEgg();
-    }, 900);
-  } else if (egg?.kind === 'timed') {
-    void preloadImage('/sakura-wash.png');
-    void preloadImage('/sakura-petal.png');
-  }
-}
-
-function leave(): void {
-  resetScene();
-  timedFired = false;
-  prewarmed = false;
-  setCaptionColor('#e7e4dc', 600, 'paper');
-}
-
 watch(
   () => player.title,
-  (t, old) => {
-    if (old && t && t !== old) {
-      timedFired = false;
-      prewarmed = false;
-      resetScene();
-      setCaptionColor('#e7e4dc', 600, 'paper');
-    }
-    if (t) enter();
+  (title, old) => {
+    if (old && title && title !== old) resetForTrackChange();
+    if (title) enter();
   },
 );
-
-function replay(): void {
-  if (npEgg.value?.kind === 'enter') {
-    playInkEgg();
-  }
-}
-
-onMounted(() => {
-  enter();
-  document.body.classList.add('is-nowplaying');
-  // 进入歌词页时只定位一次当前唱句（还没唱到第一句时不滚）。
-  void nextTick(() => positionOnOpenOnce());
-});
-
-onBeforeUnmount(() => {
-  window.cancelAnimationFrame(lyricFrame);
-  leave();
-  document.body.classList.remove('is-nowplaying');
-});
 
 /* ---------------- 进度条 / 音量 ---------------- */
 const barEl = ref<HTMLDivElement | null>(null);
@@ -488,6 +300,19 @@ function lyricTick(now: number): void {
   lyricFrame = window.requestAnimationFrame(lyricTick);
 }
 window.requestAnimationFrame(lyricTick);
+
+onMounted(() => {
+  enter();
+  document.body.classList.add('is-nowplaying');
+  // 进入歌词页时只定位一次当前唱句（还没唱到第一句时不滚）。
+  void nextTick(() => positionOnOpenOnce());
+});
+
+onBeforeUnmount(() => {
+  window.cancelAnimationFrame(lyricFrame);
+  leave();
+  document.body.classList.remove('is-nowplaying');
+});
 
 /* 当前唱到哪句：本句快离开视区时才平滑滚到中间（最初版本的跟随行为）。 */
 let initialPositionDone = false;

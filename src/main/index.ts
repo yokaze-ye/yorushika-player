@@ -5,7 +5,6 @@
  */
 import 'reflect-metadata';
 import { app as electronApp, dialog, globalShortcut } from 'electron';
-import path from 'node:path';
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
 import { AppLogger } from './core/logger.service';

@@ -11,12 +11,10 @@ import { t } from './lib/i18n';
 import { checkForUpdates } from './lib/updates';
 import {
   bili,
-  catalog,
   ensureLibraryLoaded,
   hydratePreferences,
   handleExternalMediaKey,
   importPaths,
-  loadLibrary,
   loadAbout,
   loadSavedState,
   loadVersion,
