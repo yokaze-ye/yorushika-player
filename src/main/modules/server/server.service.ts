@@ -762,12 +762,22 @@ export class ServerService {
     const want = lyricTitleKey(title);
     const isYorushika = (s: NeteaseSearchSong): boolean =>
       (s.artists ?? []).some((a) => String(a.name ?? '').includes('ヨルシカ'));
-    const exact = songs.filter((s) => lyricTitleKey(String(s.name ?? '')) === want);
-    const yoruExact = exact.filter(isYorushika);
+    const yoru = songs.filter(isYorushika);
+    const exact = yoru.filter((s) => lyricTitleKey(String(s.name ?? '')) === want);
+    // 同名但带版本后缀（Re-Recording / Live / Remaster 等）的 Yorushika 条目也是合法候选；
+    // 只认版本后缀，不能把任何以歌名开头的无关歌都收进来。
+    const versions = yoru.filter((s) => {
+      const k = lyricTitleKey(String(s.name ?? ''));
+      if (!k.startsWith(want) || k === want) return false;
+      const tail = k.slice(want.length);
+      return /^(rerecording|remaster(ed)?|live|acoustic|instrumental|inst|version|edit|demo|movie|short|anime|再録|ライブ|弾き語り|リマスター|インスト|ショート|アコースティック)/.test(tail);
+    });
+    // 只信 Yorushika 本人的条目：同名翻唱（例如搜索里出现的「爆弾魔 - 夜行鳥」）绝不采用。
+    const pool = [...exact, ...versions];
     const localDuration = Number(duration);
     if (Number.isFinite(localDuration) && localDuration > 0) {
       return (
-        (yoruExact.length ? yoruExact : exact)
+        pool
         .filter((s) => durationMatches(localDuration, Number(s.duration) / 1000))
         .sort(
           (a, b) =>
@@ -779,7 +789,6 @@ export class ServerService {
     // 绝不回退到「任意 Yorushika 歌」或「搜索第一首」，避免把别的歌词配过来。
     const hint = Number(hintDuration);
     if (Number.isFinite(hint) && hint > 0) {
-      const pool = yoruExact.length ? yoruExact : exact;
       return (
         pool.sort(
           (a, b) =>
@@ -787,7 +796,7 @@ export class ServerService {
         )[0] ?? null
       );
     }
-    return yoruExact[0] ?? exact[0] ?? null;
+    return exact[0] ?? versions[0] ?? null;
   }
 
   /** 对齐旧版 C# 的抓取逻辑：搜「曲名 + ヨルシカ」→ 取歌词 → 按时间合并中文翻译 */

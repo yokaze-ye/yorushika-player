@@ -416,8 +416,8 @@ function replay(): void {
 onMounted(() => {
   enter();
   document.body.classList.add('is-nowplaying');
-  // 打开时立即跳到当前正在唱的那句（暂停状态下也生效，不等下一次 timeupdate）。
-  void nextTick(() => positionCurrentLyricOnOpen());
+  // 进入歌词页时只定位一次当前唱句（还没唱到第一句时不滚）。
+  void nextTick(() => positionOnOpenOnce());
 });
 
 onBeforeUnmount(() => {
@@ -489,8 +489,8 @@ function lyricTick(now: number): void {
 }
 window.requestAnimationFrame(lyricTick);
 
-/* 当前唱到哪句：打开后首次定位用瞬时跳转；之后只在本句快离开视区时才平滑滚到中间。 */
-let lyricPositioned = false;
+/* 当前唱到哪句：本句快离开视区时才平滑滚到中间（最初版本的跟随行为）。 */
+let initialPositionDone = false;
 function scrollCurrentLine(idx: number, behavior: ScrollBehavior): void {
   const box = lyricsEl.value;
   if (idx < 0 || !box) return;
@@ -500,22 +500,29 @@ function scrollCurrentLine(idx: number, behavior: ScrollBehavior): void {
   const target = Math.max(0, Math.min(maxTop, el.offsetTop - (box.clientHeight - el.offsetHeight) / 2));
   box.scrollTo({ top: target, behavior });
 }
-function positionCurrentLyricOnOpen(): void {
+function positionOnOpenOnce(): void {
+  if (initialPositionDone || !lines.value.length) return;
+  initialPositionDone = true;
   const idx = activeIndexAt(player.current);
-  if (idx < 0) return;
-  if (idx !== activeLine.value) activeLine.value = idx;
-  lyricPositioned = true;
-  scrollCurrentLine(idx, 'auto');
+  if (idx >= 0) scrollCurrentLine(idx, 'auto');
 }
-// 只在进入歌词页时定位一次；之后用户自己滚动/阅读，不再自动跟随。
-watch(
-  () => lines.value.length,
-  async (n) => {
-    if (!n || lyricPositioned) return;
-    await nextTick();
-    positionCurrentLyricOnOpen();
-  },
-);
+// 歌词/时长异步就绪后补一次进入定位；若此时还没唱到第一句则放弃，之后不再自动定位。
+watch(() => lines.value.length, (n) => { if (n) void nextTick(() => positionOnOpenOnce()); });
+// 最初版本的跟随：当前句离开视区时才平滑滚动，不做手动滚动暂停/强制重定位。
+watch(activeLine, (idx) => {
+  if (idx < 0) return;
+  const box = lyricsEl.value;
+  if (!box) return;
+  const el = box.children[idx] as HTMLElement | undefined;
+  if (!el) return;
+  const top = el.offsetTop;
+  const bottom = top + el.offsetHeight;
+  const viewTop = box.scrollTop;
+  const viewBottom = viewTop + box.clientHeight;
+  if (top < viewTop + 80 || bottom > viewBottom - 80) {
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+});
 </script>
 
 <template>
@@ -572,7 +579,6 @@ watch(
       </div>
       <div v-if="!lines.length" class="np-empty">{{ lyricsLoading ? t('np.loading') : t('np.empty') }}</div>
     </div>
-
     <div class="np-foot">
       <button class="np-play" :title="t('player.play')" @click="togglePlay">
         <svg><use :href="player.playing ? '#i-pause' : '#i-play'" /></svg>
