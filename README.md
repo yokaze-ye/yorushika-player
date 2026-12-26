@@ -94,6 +94,42 @@ pnpm run pack:zip             # 打包 Windows x64 压缩包
 - 音量、播放模式、队列、上次曲目与进度保存在版本化的 `data/state.json`，启动时会恢复（上次曲目不自动播放）。
 - 本地文件永远优先；音频版权归原作者/UP 所有，仅供个人试听，请支持正版。
 
+## 官方发布包校验（防篡改 / 防冒名）
+
+官方每次发布都会提供压缩包、对应的 `.sha256` 哈希文件，以及 Windows 包的 `.release.json`（内含 Ed25519 签名清单）和 `.zip.sig`。校验分两层，普通用户做到第一层即可。
+
+### 普通用户：核对 SHA-256（推荐）
+
+1. 在 [Releases](https://github.com/Yokaze-ye/yorushika-player/releases) 下载压缩包和对应的 `.sha256` 文件：版本化包如 `yorushika-player-1.2.1-win-x64.zip` 对应 `yorushika-player-1.2.1-win-x64.zip.sha256`；latest 别名 `yorushika-player-windows-x64.zip` 对应 `yorushika-player-windows-x64.zip.sha256`（Linux 同理）。
+2. 用 7-Zip 右键压缩包 → **CRC SHA** → **SHA-256**，复制算出的 64 位十六进制值。
+3. 与 `.sha256` 文件里的值逐字符对比（忽略大小写，不用比后面的文件名）。
+
+- 两个值一致：文件下载完整、内容与发布时相同；
+- 不一致：**不是官方版本或已损坏，请勿运行**，请重新下载后再核对；
+- 7-Zip 只校验哈希，**不验证签名**；想确认“这确实是作者签发的包”请看下一层；
+- 没有 7-Zip 时，也可用 Windows 自带的 `certutil -hashfile <压缩包路径> SHA256`。
+
+### 进阶：验证 Ed25519 签名
+
+需要安装 Node.js，并克隆本仓库以使用固定公钥和校验脚本（**不要信任清单自带的 `publicKey`**）。目前 Ed25519 发布清单针对 Windows zip；Linux tar.gz 与合并包提供 SHA-256 校验。
+
+| 文件 | 内容 |
+| --- | --- |
+| `yorushika-player-<版本>-win-x64.zip` | 程序本体 |
+| `yorushika-player-<版本>-win-x64.zip.sha256` | 压缩包 SHA-256 |
+| `yorushika-player-<版本>-win-x64.release.json` + `.zip.sig` | 哈希清单与 Ed25519 签名 |
+
+```powershell
+git clone https://github.com/Yokaze-ye/yorushika-player.git
+cd yorushika-player
+# 把下载的 zip 和对应的 .release.json 放到仓库根目录后执行
+node build/verify-release.mjs .\yorushika-player-1.2.1-win-x64.zip .\yorushika-player-1.2.1-win-x64.release.json --public-key .\resources\update-public.pem
+```
+
+- 脚本会用仓库内固定的 `resources/update-public.pem`（公钥指纹 `7dcc21b598c53946fdc766ea98f8a9ba1d05d3b406607b0bcd0e19932059b481`）核对大小、SHA-256 和 Ed25519 签名；通过时输出 `✅` 和「结论：这是作者（时雨丸子）签名的官方发布包。」；
+- 哈希或签名对不上 = **不是官方版本，请勿运行**；
+- 必须使用仓库内固定的公钥文件；如果清单能自己替换公钥，就说明它来自不可信渠道。`verify-release.mjs` 在清单内公钥与固定公钥不一致时会直接失败。
+
 
 ## 目录
 
@@ -106,6 +142,10 @@ resources/      曲库数据、LIVE 时间码、唱音表、kuromoji 词典
 build/          构建、打包、签名、校验、CD 探测脚本
 tests/          CDP 驱动的自动化测试
 ```
+
+## 第三方数据来源
+
+- 唱音表 `resources/sung-readings.json`（用于平假名学习模式的唱音修正）整理自 UtaTen（<https://utaten.com/>，运营方 IBG Media）的振假名歌词，仅保存字词与读音的对应关系，不包含歌词全文。本项目不主张对原始歌词或振假名的所有权，仅供个人学习使用；相关权利归 UtaTen 及其权利人所有，使用时应遵守 UtaTen 的服务条款。
 
 ## 免责声明
 
