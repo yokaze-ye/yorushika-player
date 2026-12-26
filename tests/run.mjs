@@ -309,7 +309,11 @@ add('player', '播放：点歌能出声（进度走动）', async (cdp) => {
   await cdp.waitFor(`window.__yoru.audioInfo().time>1.2`, '音频进度', 12000).catch(async (e) => {
     throw new Error(e.message + ' · audioInfo=' + JSON.stringify(await cdp.eval(`window.__yoru.audioInfo()`)));
   });
-  const time = await cdp.eval(`document.querySelectorAll('.p-seek span')[0].innerText`);
+  const time = await cdp.waitFor(
+    `(() => { const x = document.querySelectorAll('.p-seek span')[0]?.innerText || ''; return x && x !== '0:00' ? x : ''; })()`,
+    '界面进度更新',
+    6000,
+  );
   assert(time !== '0:00', '界面进度应更新，实际 ' + time);
 });
 
