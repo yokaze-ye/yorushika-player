@@ -187,9 +187,9 @@ class Cdp {
 }
 
 async function main() {
-  if (!NATIVE && !fs.existsSync(path.join(ROOT, 'release', 'linux-unpacked', 'yorushika-player'))) {
-    throw new Error('找不到 release/linux-unpacked：请先构建 Linux 包');
-  }
+  const unpacked = path.join(ROOT, 'release', 'linux-unpacked', 'yorushika-player');
+  if (NATIVE && !fs.existsSync(TAR_PATH) && !fs.existsSync(unpacked)) throw new Error('找不到 Linux tar.gz 或 release/linux-unpacked：请先构建 Linux 包');
+  if (!NATIVE && !fs.existsSync(unpacked)) throw new Error('找不到 release/linux-unpacked：请先构建 Linux 包');
   if (!NATIVE) runWsl(`rm -rf ${WSL_TMP} && mkdir -p ${WSL_TMP}`);
   else fs.mkdirSync(WSL_TMP, { recursive: true });
   prepareFixture();
@@ -204,6 +204,20 @@ async function main() {
     const src = windowsPathToWsl(path.join(ROOT, 'release', 'linux-unpacked'));
     runWsl(`cp -a ${shellQuote(src)} ${WSL_TMP}/app`);
     appDir = WSL_TMP + '/app';
+  } else if (NATIVE && fs.existsSync(TAR_PATH)) {
+    // 原生 Linux / GitHub Actions：优先测试实际发布的 tar.gz 解压产物。
+    const extractDir = path.join(WSL_TMP, 'extract');
+    fs.mkdirSync(extractDir, { recursive: true });
+    const tar = spawnSync('tar', ['-xzf', TAR_PATH, '-C', extractDir], { stdio: 'inherit' });
+    if (tar.error) throw tar.error;
+    if (tar.status !== 0) throw new Error('解压 Linux tar.gz 失败');
+    const expected = path.join(extractDir, `yorushika-player-${VERSION}-linux-x64`);
+    const dirs = fs.readdirSync(extractDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(extractDir, e.name));
+    appDir = fs.existsSync(expected) ? expected : dirs[0];
+    if (!appDir || !fs.existsSync(path.join(appDir, 'start-yorushika.sh'))) throw new Error('tar.gz 解压后找不到 start-yorushika.sh');
+    const launcher = path.join(appDir, 'start-yorushika.sh');
+    if ((fs.statSync(launcher).mode & 0o111) === 0) fs.chmodSync(launcher, 0o755);
+    console.log('使用实际 Linux tar.gz 解压后的应用进行测试（原生模式）');
   } else {
     appDir = path.join(ROOT, 'release', 'linux-unpacked');
   }
@@ -218,7 +232,9 @@ async function main() {
   delete env.ELECTRON_RUN_AS_NODE;
   let child;
   if (NATIVE) {
-    child = spawn(path.join(appDir, 'start-yorushika.sh'), [], { cwd: appDir, env, stdio: 'inherit' });
+    const launcher = path.join(appDir, 'start-yorushika.sh');
+    if ((fs.statSync(launcher).mode & 0o111) === 0) fs.chmodSync(launcher, 0o755);
+    child = spawn(launcher, [], { cwd: appDir, env, stdio: 'inherit' });
   } else {
     const command =
       `cd ${shellQuote(appDir)} && ` +

@@ -98,8 +98,16 @@ Official releases include:
   <.zip>.sig                Ed25519 signature over the zip SHA-256
   <.zip>.release.json       release manifest
   update.json               signed update manifest
-Verify with the fixed public key from the source repository
-(resources/update-public.pem); never trust a key supplied only by the package.
+Everyday check (recommended): compute the zip's SHA-256 with 7-Zip
+(right-click the zip -> CRC SHA -> SHA-256) or on Windows:
+  certutil -hashfile .\yorushika-player-<version>-win-x64.zip SHA256
+and compare it with the value in the matching .sha256 file on the Releases
+page. A hash match checks download integrity only; it does not verify the
+signature.
+Advanced check: clone the source repository and verify the Ed25519 signature
+with the fixed public key (resources/update-public.pem); never trust a key
+supplied only by the package:
+  node build/verify-release.mjs .\yorushika-player-<version>-win-x64.zip .\yorushika-player-<version>-win-x64.release.json --public-key .\resources\update-public.pem
 Author: 时雨丸子
 If the hash or signature does not match, the package is NOT official.
 Private key stays on the author's machine and is never distributed.
@@ -126,3 +134,11 @@ Credits
 -------
 Fan project. All songs, lyrics and videos belong to their respective
 owners (n-buna, suis, Universal Music Japan and the Bilibili uploaders).
+
+Data sources
+------------
+Singing-pronunciation readings in resources/sung-readings.json are compiled
+from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics.
+The file stores word-reading pairs only, not full lyrics. This project claims
+no ownership of the original lyrics or readings; for personal study only;
+please respect UtaTen's terms.

@@ -46,6 +46,14 @@ Data directories
 * Chromium session: <dataDir>/chromium
 * Logs: <dataDir>/electron.log
 
-License / credits
------------------
+License / credits / data sources
+--------------------------------
 Fan project, MIT code. Songs, MVs and trademarks belong to their respective owners.
+Verify the SHA-256 of this tar.gz against the matching .sha256 file on the
+Releases page. Ed25519 release manifests cover the Windows zip; the Linux
+tar.gz is covered by SHA-256.
+Singing-pronunciation readings in resources/sung-readings.json are compiled
+from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics.
+The file stores word-reading pairs only, not full lyrics. This project claims
+no ownership of the original lyrics or readings; for personal study only;
+please respect UtaTen's terms.

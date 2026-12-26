@@ -19,13 +19,18 @@
     "test:offline": "node tests/run.mjs --offline",
     "test:online": "node tests/run.mjs --online",
     "test:linux": "node tests/linux-smoke.mjs",
+    "test:release": "node --test tests/release-tools.mjs",
     "start": "electron .",
     "pack:dir": "electron-builder --dir",
     "pack:zip": "electron-builder --win zip",
     "pack:linux": "electron-builder --config electron-builder.linux.config.js --linux tar.gz",
     "verify:release": "node build/release-gate.mjs",
     "verify:dist": "node build/check-prod-bundle.mjs",
+    "release:prepare": "node build/release-prepare.mjs",
     "release:update": "node build/make-update-json.mjs",
+    "key:backup": "node build/backup-signing-key.mjs create",
+    "key:verify": "node build/backup-signing-key.mjs verify",
+    "key:restore": "node build/backup-signing-key.mjs restore",
     "sbom": "node build/make-notices.mjs"
   },
   "dependencies": {

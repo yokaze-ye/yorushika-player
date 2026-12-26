@@ -41,6 +41,8 @@
 
 顶部下载按钮使用 GitHub 的 `releases/latest/download/<固定文件名>`，文件名不带版本号；发布页里对应的 latest 别名与版本化文件字节一致。Windows 可执行文件尚未做 Authenticode 签名，首次运行可能提示“未知发布者”；完整性与签名验证方法见下文。
 
+> **首次运行被 Windows 提示“未知发布者”怎么办？** 可执行文件尚未做 Authenticode 签名，SmartScreen 可能提示“Windows 已保护你的电脑”。点「更多信息」→「仍要运行」即可；建议双击包内的 `启动播放器（首次使用请双击）.cmd`（首次会自动清除下载标记）。请只从本仓库 Releases 下载，并按下文「官方发布包校验」核对哈希或签名，不要运行来源不明的副本。
+
 ## 画面
 
 <p align="center">
@@ -72,12 +74,16 @@ pnpm install
 pnpm run dev                  # 构建主进程，启动 Vite 热更新和 Electron 开发窗口
 pnpm run typecheck            # 主进程 + 渲染层严格类型检查
 pnpm run test:unit            # 17 组单测
+pnpm run test:release         # 发布校验、latest 别名与密钥备份工具单测
 pnpm run build:test           # E2E 专用的测试构建（保留验收钩子）
 pnpm run test:offline         # 33 项不依赖外网的界面回归
 pnpm run test:online          # 12 项 B 站 / 更新检查联网回归
 pnpm run test:linux           # WSL2/Linux 上的 1.2.1 生产包冒烟测试
 pnpm run build                # 生产构建，自动确认调试钩子已移除
 pnpm run pack:zip             # 打包 Windows x64 压缩包
+pnpm run verify:release       # 发布门禁：固定公钥验签、update.json 与包哈希
+pnpm run release:prepare      # 校验 11 个版本化资产，生成 4 个 latest 别名与 15 个资产上传清单
+pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，备份写到仓库外）
 ```
 
 测试细节与分组见 [`tests/README.md`](tests/README.md)。CI 配置在 `.github/workflows/ci.yml`，push 到 main 或 PR 会跑类型检查、单测、离线 E2E 和生产构建检查。

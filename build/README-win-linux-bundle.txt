@@ -28,3 +28,14 @@ Linux:   $XDG_DATA_HOME/YorushikaPlayer/data (or ~/.local/share/YorushikaPlayer/
 
 Both folders come from the same 1.2.1 source tree; the build fingerprint is in
 resources/resources/version.json in each folder.
+
+Verification and credits
+------------------------
+Check the ZIP's SHA-256 against the matching .sha256 file on the Releases page.
+Each platform folder has its own README with details; Ed25519 release manifests
+cover the Windows zip only, Linux is covered by SHA-256.
+Singing-pronunciation readings in resources/sung-readings.json are compiled
+from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics.
+The file stores word-reading pairs only, not full lyrics. This project claims
+no ownership of the original lyrics or readings; for personal study only;
+please respect UtaTen's terms.

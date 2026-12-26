@@ -20,7 +20,20 @@ const out = path.join(root, 'release');
 fs.mkdirSync(out, { recursive: true });
 fs.writeFileSync(
   path.join(out, 'THIRD_PARTY_NOTICES.md'),
-  ['# Third-party notices', '', `Generated for ${pkg.name} ${pkg.version}.`, '', '| Package | Version | License | Scope |', '|---|---|---|---|', ...rows.map((r) => `| ${r.name} | ${r.version} | ${r.license} | ${r.scope} |`), ''].join('\n'),
+  [
+    '# Third-party notices',
+    '',
+    `Generated for ${pkg.name} ${pkg.version}.`,
+    '',
+    '| Package | Version | License | Scope |',
+    '|---|---|---|---|',
+    ...rows.map((r) => `| ${r.name} | ${r.version} | ${r.license} | ${r.scope} |`),
+    '',
+    '## Data sources and attributions',
+    '',
+    '- `resources/sung-readings.json`: singing-pronunciation readings compiled from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics. Only word-reading pairs are stored, not full lyrics. This project claims no ownership of the original lyrics or readings; for personal study only; please respect UtaTen\'s terms.',
+    '',
+  ].join('\n'),
   'utf8',
 );
 const bom = {

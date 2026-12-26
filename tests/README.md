@@ -5,6 +5,7 @@
 ```powershell
 pnpm install
 pnpm run test:unit       # 17 组纯函数 / 安全边界单测，不启动界面
+pnpm run test:release    # 8 组发布工具单测：固定公钥验签、别名校验、密钥备份/恢复
 pnpm run build:test      # 构建带测试钩子的渲染层；不要用于发布
 pnpm run test:offline    # 33 项，不需要外部网络，也不读取真实用户缓存
 pnpm run test:online     # 12 项，需要访问 B 站 / GitHub / MV 封面 CDN
@@ -60,6 +61,8 @@ pnpm run test:linux                                    # 经 WSL 运行 Linux �
 ```
 
 它会从 `release/linux-unpacked` 复制一份到 WSL 临时目录，使用全合成曲库并验证：1.2.1 版本号、Linux 平台、6 个导航（无 CD 入口）、曲库扫描、WAV 实际播放、歌词与假名、外链白名单、关闭自动检查后不请求更新接口而手动检查仍生效。原生 Linux 桌面可用 `node tests/linux-smoke.mjs --native`（需可用的 X11/Wayland 会话）。
+
+CI 的 `linux` 任务在 Ubuntu 上真实构建 Linux tar.gz，然后用 `xvfb-run -a node tests/linux-smoke.mjs --native` 运行同一套生产包冒烟测试；`--native` 在存在 `release/yorushika-player-<版本>-linux-x64.tar.gz` 时会优先解压实际 tar.gz 进行测试，而不是只测未压缩目录。
 
 ## 注意
 
