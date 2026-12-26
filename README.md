@@ -94,28 +94,6 @@ pnpm run pack:zip             # 打包 Windows x64 压缩包
 - 音量、播放模式、队列、上次曲目与进度保存在版本化的 `data/state.json`，启动时会恢复（上次曲目不自动播放）。
 - 本地文件永远优先；音频版权归原作者/UP 所有，仅供个人试听，请支持正版。
 
-## 官方发布包校验（防篡改 / 防冒名）
-
-官方每次发布都会同时提供三个文件：
-
-| 文件 | 内容 |
-| --- | --- |
-| `yorushika-player-<版本>-win-x64.zip` | 程序本体 |
-| `yorushika-player-<版本>-win-x64.zip.sha256` | 压缩包 SHA-256 |
-| `yorushika-player-<版本>-win-x64.zip.sig` + `release.json` | 对哈希的 Ed25519 签名 |
-
-校验方法（Windows PowerShell，需安装 Node.js）：
-
-```powershell
-# 1) 校验哈希
-CertUtil -hashfile .\yorushika-player-1.2.1-win-x64.zip SHA256
-# 2) 校验签名：使用仓库内固定公钥，不信任清单自带的 publicKey
-node build/verify-release.mjs .\yorushika-player-1.2.1-win-x64.zip .\yorushika-player-1.2.1-win-x64.release.json --public-key .\resources\update-public.pem
-```
-
-- 哈希或签名对不上 = **不是官方版本，请勿运行**；
-- **必须使用仓库内固定的公钥文件**；如果清单能自己替换公钥，就说明它来自不可信渠道；
-- 官方只从我公布的渠道发布；其它地方拿到的包，以哈希/签名为准；
 
 ## 目录
 
