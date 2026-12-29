@@ -74,3 +74,11 @@ pnpm run build
 - `build/make-notices.mjs` 生成内容新增 UtaTen 数据来源声明；随包 `build/README*.txt` 与仓库 `README.md` 同步两层校验步骤、SmartScreen 首次运行提示与 UtaTen 来源说明。注意：改动 `build/README*.txt` 会改变下次打包的 buildId；已发布的 1.2.1 资产未重新打包或重签。
 - CI 新增 Ubuntu 任务：在 `ubuntu-latest` 生产构建 Linux tar.gz，并通过 `xvfb-run -a node tests/linux-smoke.mjs --native` 对实际 tar.gz 解压产物跑冒烟测试；`electron-builder.linux.config.js` 支持用 `YORU_ELECTRON_LINUX_DIST` 指向 CI 的 Electron 运行时。
 - 本地已验证：发布工具单测 8/8、原有单测 17/17、主进程 `tsc` 与渲染层 `vue-tsc` 通过、增强后的发布门禁在本地 1.2.1 产物上通过、`release:prepare` 与 `--check` 通过。推送后 GitHub Actions 的 `linux` 任务通过（真实 tar.gz + 原生生产包冒烟）；Windows 任务首次 `test:offline` 曾因首次播放进度断言的界面刷新竞态失败，已改为等待界面进度更新后再断言并重跑通过。
+
+## 2026-12-29 桌面版：逐字歌词 + 桌面歌词（未发布）
+
+- 逐字歌词：`src/common/lyrics.ts` 新增 Enhanced LRC `<mm:ss.xx>`、网易云 YRC、AMLL/Apple TTML 三种解析；桌面主进程歌词抓取按同一网易云曲目 ID 优先尝试 yrc 与 AMLL TTML DB 社区逐字时间轴，缺失时自动回退普通逐行 LRC；旧逐行缓存会尝试升级一次并保留回退。翻译优先用网易云逐行翻译按时间合并，TTML 自带翻译优先保留。
+- 主播放页：`NowPlaying.vue` 当前句有逐字数据时按词/字渐变填色，学习模式仍使用 ruby 行级显示；无逐字数据回退原逐行高亮。歌词状态/时间轴/注音会话抽到 `src/render/lib/lyrics-state.ts`，播放页未打开时也能为桌面歌词提供歌词。
+- 桌面歌词：新增主进程 `DesktopLyricsService`（置顶无边框透明窗口、转发歌词/进度、锁定后 `setIgnoreMouseEvents(true, { forward: true })` 鼠标穿透、全局快捷键 `Ctrl+Alt+L` 切换锁定/解锁、主窗口关闭时销毁）；新增 `desktop-lyrics.html` / `desktop-lyrics.ts` / `desktop-lyrics.css` 独立页面（纸色简洁主题、当前句逐字填色、翻译、下一句、悬停锁/隐藏按钮）；设置页新增「桌面歌词」显示/锁定开关（仅 Electron 桌面显示）；JSB 白名单新增 `desktopLyrics.*` 通道并限制歌词窗口只能调用自身需要的通道。
+- 验证：主进程 `tsc`、渲染层 `vue-tsc` 通过；单测 18/18（新增 Enhanced LRC/YRC/TTML 解析测试）；生产 Vite 多页面构建（index + desktop-lyrics）与生产包调试钩子检查通过；`build/build-main.mjs` 主进程打包通过。用无头 Edge 对桌面歌词页面做冒烟：逐字 span 渐变填色、翻译/下一句显示、锁定按钮调用与锁定态隐藏控件均通过。
+- 未做/限制：当前环境无法启动 Electron 图形窗口，桌面歌词窗口在真实 Electron 中的拖动/置顶/鼠标穿透与全局快捷键未做人工运行验证；AMLL 逐字覆盖取决于社区数据库，没有逐字数据的歌曲仍按行高亮；AMLL 为第三方社区数据源（公开请求只带曲目 ID，不带 Cookie/账号）。

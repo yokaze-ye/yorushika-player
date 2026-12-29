@@ -12,6 +12,7 @@ import { ServerService } from './modules/server/server.service';
 import { UpdateService } from './modules/update/update.service';
 import { VersionService } from './modules/version/version.service';
 import { WindowService } from './modules/window/window.service';
+import { DesktopLyricsService } from './modules/desktop-lyrics/desktop-lyrics.service';
 
 /**
  * 主进程根模块：
@@ -27,6 +28,7 @@ import { WindowService } from './modules/window/window.service';
     LibraryService,
     PreferencesService,
     WindowService,
+    DesktopLyricsService,
     FuriganaService,
     BiliService,
     CdService,
@@ -35,6 +37,6 @@ import { WindowService } from './modules/window/window.service';
     UpdateService,
     JsbService,
   ],
-  exports: [AppLogger, VersionService, LibraryService, PreferencesService, WindowService, FuriganaService, BiliService, CdService, CdMciService, ServerService, UpdateService, JsbService],
+  exports: [AppLogger, VersionService, LibraryService, PreferencesService, WindowService, DesktopLyricsService, FuriganaService, BiliService, CdService, CdMciService, ServerService, UpdateService, JsbService],
 })
 export class AppModule {}

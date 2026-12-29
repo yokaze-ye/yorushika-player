@@ -45,6 +45,20 @@ const bridge: YoruBridge = {
     ipcRenderer.on('yoru:media-key', listener);
     return () => ipcRenderer.removeListener('yoru:media-key', listener);
   },
+  onDesktopLyrics(handler): () => void {
+    const listener = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+      if (payload && typeof payload === 'object') handler(payload as never);
+    };
+    ipcRenderer.on('yoru:desktop-lyrics', listener);
+    return () => ipcRenderer.removeListener('yoru:desktop-lyrics', listener);
+  },
+  onDesktopLyricsState(handler): () => void {
+    const listener = (_event: Electron.IpcRendererEvent, state: unknown): void => {
+      if (state && typeof state === 'object') handler(state as never);
+    };
+    ipcRenderer.on('yoru:desktop-lyrics-state', listener);
+    return () => ipcRenderer.removeListener('yoru:desktop-lyrics-state', listener);
+  },
 };
 
 contextBridge.exposeInMainWorld('yoru', bridge);

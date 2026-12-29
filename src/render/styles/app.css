@@ -658,3 +658,13 @@ img,svg{-webkit-user-drag:none;user-select:none}
 .np-sync-row .np-sync-reset{flex:.9;color:var(--muted)}
 .np-sync-hint{font-size:9px;color:var(--dim);line-height:1.5;margin-top:8px}
 .np-sync-btn.on{color:var(--ink);background:rgba(0,0,0,.05)}
+
+/* 逐字歌词：当前句按每个词/字的时间轴填色（学习模式仍用 ruby 行级高亮） */
+.nline .kw{white-space:pre-wrap}
+
+/* 桌面歌词开关（沿用设置页的简洁行样式） */
+.desktop-lyrics-pref{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 20px 12px;color:var(--muted)}
+.desktop-lyrics-pref > div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.desktop-lyrics-pref b{font-size:10.5px;font-weight:550;color:var(--ink)}
+.desktop-lyrics-pref span{font-size:9.5px;line-height:1.5;color:var(--dim)}
+.settings-box{max-height:calc(100vh - 32px);overflow-y:auto}

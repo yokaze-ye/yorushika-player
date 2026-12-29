@@ -11,7 +11,7 @@ import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { LibraryService, type ImportResult } from '../library/library.service';
 import { PreferencesService } from '../preferences/preferences.service';
 import { UpdateService } from '../update/update.service';
-import { durationMatches, isInstrumentalNotice, lyricTitleKey, normKey, parseLrc } from '../../../common/lyrics';
+import { durationMatches, isInstrumentalNotice, lyricTitleKey, normKey, parseLrc, parseTtml, parseYrc, type LyricWord } from '../../../common/lyrics';
 import { FuriganaService, type FuriganaSeg } from '../furigana/furigana.service';
 import { BiliService } from '../bili/bili.service';
 import { CdService } from '../cd/cd.service';
@@ -453,27 +453,10 @@ export class ServerService {
               if (audioMatches) {
                 // 旧缓存第一次读到时补记实际音频时长；以后同歌名换音频会自动失效。
                 parsed.audioDuration = localDuration;
-                try {
-                  fs.writeFileSync(
-                    file,
-                    JSON.stringify({
-                      ok: true,
-                      src: parsed.src,
-                      refDuration: parsed.refDuration,
-                      audioDuration: localDuration,
-                      lines: parsed.lines.map((l) => ({
-                        t: l.t,
-                        x: l.text,
-                        ...(l.tr ? { tx: l.tr } : {}),
-                      })),
-                    }),
-                    'utf8',
-                  );
-                } catch {
-                  /* 写回失败不影响本次返回 */
-                }
-                this.lyricsMem.set(key, parsed);
-                return parsed;
+                this.writeLyricsCache(file, parsed);
+                const upgraded = await this.upgradeCachedWithWords(parsed, title, localDuration, hintDuration, file);
+                this.lyricsMem.set(key, upgraded);
+                return upgraded;
               }
               // 有参考时长/音频时长但对不上本地音频，说明缓存是同名错歌或别的录音版本，清掉它。
               if (parsed.refDuration || Number.isFinite(storedAudio)) {
@@ -484,29 +467,14 @@ export class ServerService {
                 }
               }
             } else {
-            // 老缓存没有录音室参考时长：补查一次并写回缓存，供在线音源按比例适配歌词
-            if (!parsed.refDuration) {
-              const rd = await this.fetchRefDuration(title);
-              if (rd) {
-                parsed.refDuration = rd;
-                try {
-                  fs.writeFileSync(
-                    file,
-                    JSON.stringify({
-                      ok: true,
-                      src: parsed.src,
-                      refDuration: rd,
-                      lines: parsed.lines.map((l) => ({ t: l.t, x: l.text, ...(l.tr ? { tx: l.tr } : {}) })),
-                    }),
-                    'utf8',
-                  );
-                } catch {
-                  /* 写回失败不影响本次返回 */
-                }
+              // 老缓存没有录音室参考时长：补查一次并写回缓存，供在线音源按比例适配歌词
+              if (!parsed.refDuration) {
+                const rd = await this.fetchRefDuration(title);
+                if (rd) parsed.refDuration = rd;
               }
-            }
-              this.lyricsMem.set(key, parsed);
-            return parsed;
+              const upgraded = await this.upgradeCachedWithWords(parsed, title, undefined, hintDuration, file);
+              this.lyricsMem.set(key, upgraded);
+              return upgraded;
             }
           }
         }
@@ -518,22 +486,7 @@ export class ServerService {
         const fetched = await this.fetchLyricsFromNetease(title, hasDuration ? localDuration : undefined, hintDuration);
         if (fetched.lines.length) {
           if (hasDuration) fetched.audioDuration = localDuration;
-          try {
-            fs.mkdirSync(path.dirname(file), { recursive: true });
-            fs.writeFileSync(
-              file,
-              JSON.stringify({
-                ok: true,
-                src: fetched.src,
-                refDuration: fetched.refDuration,
-                ...(fetched.audioDuration ? { audioDuration: fetched.audioDuration } : {}),
-                lines: fetched.lines,
-              }),
-              'utf8',
-            );
-          } catch (e) {
-            this.log.warn('歌词缓存写入失败：' + (e as Error).message);
-          }
+          this.writeLyricsCache(file, fetched);
           this.lyricsMem.set(key, fetched);
           return fetched;
         }
@@ -545,6 +498,34 @@ export class ServerService {
 
     this.lyricsPending.set(key, task);
     return task;
+  }
+
+  /** 旧版逐行歌词缓存升级：尝试再取一次逐字（yrc/AMLL）；失败继续使用原逐行缓存。 */
+  private async upgradeCachedWithWords(
+    parsed: LyricsResult,
+    title: string,
+    duration: number | undefined,
+    hintDuration: number | undefined,
+    file: string,
+  ): Promise<LyricsResult> {
+    if (this.hasWords(parsed.lines)) return parsed;
+    if (parsed.wordsCheckedAt && Date.now() - parsed.wordsCheckedAt < 7 * 24 * 3600 * 1000) return parsed;
+    try {
+      const fresh = await this.fetchLyricsFromNetease(title, duration, hintDuration, 3000);
+      if (fresh.ok && fresh.lines.length) {
+        const merged: LyricsResult = {
+          ...fresh,
+          ...(fresh.refDuration ? {} : parsed.refDuration ? { refDuration: parsed.refDuration } : {}),
+          ...(duration && duration > 0 ? { audioDuration: parsed.audioDuration ?? duration } : {}),
+          wordsCheckedAt: fresh.wordsCheckedAt ?? Date.now(),
+        };
+        this.writeLyricsCache(file, merged);
+        return merged;
+      }
+    } catch {
+      /* 离线或源不可用时保留旧缓存 */
+    }
+    return parsed;
   }
 
   /** resources/instrumental.txt：专辑里的纯音乐/间奏直接不取歌词。 */
@@ -569,25 +550,66 @@ export class ServerService {
       src?: string;
       refDuration?: number;
       audioDuration?: number;
-      lines?: Array<{ t?: number; x?: string; tx?: string; text?: string; tr?: string }>;
+      wordsCheckedAt?: number;
+      lines?: Array<{
+        t?: number;
+        x?: string;
+        tx?: string;
+        text?: string;
+        tr?: string;
+        words?: Array<{ t?: number; e?: number; text?: string }>;
+      }>;
     };
     const lines = (Array.isArray(j.lines) ? j.lines : [])
       .map((l) => {
         const line: LyricLine = { t: Number(l.t) || 0, text: String(l.x ?? l.text ?? '') };
         const tr = l.tx ?? l.tr;
         if (tr) line.tr = String(tr);
+        if (Array.isArray(l.words)) {
+          const words = l.words
+            .map((w) => ({ t: Number(w.t) || 0, e: Number(w.e) || 0, text: String(w.text ?? '') }))
+            .filter((w) => w.text && Number.isFinite(w.t) && Number.isFinite(w.e) && w.e > w.t);
+          if (words.length) line.words = words;
+        }
         return line;
       })
       .filter((l) => l.text);
     const rd = Number(j.refDuration);
     const ad = Number(j.audioDuration);
+    const checked = Number(j.wordsCheckedAt);
     return {
       ok: lines.length > 0,
       src: j.src,
       lines,
       ...(Number.isFinite(rd) && rd > 0 ? { refDuration: rd } : {}),
       ...(Number.isFinite(ad) && ad > 0 ? { audioDuration: ad } : {}),
+      ...(Number.isFinite(checked) && checked > 0 ? { wordsCheckedAt: checked } : {}),
     };
+  }
+
+  private writeLyricsCache(file: string, result: LyricsResult): void {
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(
+        file,
+        JSON.stringify({
+          ok: true,
+          src: result.src,
+          refDuration: result.refDuration,
+          ...(result.audioDuration ? { audioDuration: result.audioDuration } : {}),
+          ...(result.wordsCheckedAt ? { wordsCheckedAt: result.wordsCheckedAt } : {}),
+          lines: result.lines.map((l) => ({
+            t: l.t,
+            x: l.text,
+            ...(l.tr ? { tx: l.tr } : {}),
+            ...(l.words?.length ? { words: l.words.map((w) => ({ t: w.t, e: w.e, text: w.text })) } : {}),
+          })),
+        }),
+        'utf8',
+      );
+    } catch (e) {
+      this.log.warn('歌词缓存写入失败：' + (e as Error).message);
+    }
   }
 
   private httpGetJson<T>(url: string, timeout = 7000): Promise<T> {
@@ -616,6 +638,85 @@ export class ServerService {
       req.on('timeout', () => req.destroy(new Error('lyrics timeout')));
       req.on('error', reject);
     });
+  }
+
+  /** 只取公开 TTML 文本（逐字歌词社区库），限制体积与超时；不携带 Cookie。 */
+  private httpGetText(url: string, timeout = 4000, headers: Record<string, string> = {}): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
+      const req = https.get(
+        url,
+        {
+          headers: {
+            'User-Agent': 'YorushikaPlayer/1.2.1',
+            Accept: 'application/xml,text/xml,text/plain,*/*',
+            ...headers,
+          },
+          timeout,
+        },
+        (res) => {
+          if (res.statusCode !== 200) {
+            res.resume();
+            reject(new Error('HTTP ' + res.statusCode));
+            return;
+          }
+          const chunks: Buffer[] = [];
+          let bytes = 0;
+          res.on('data', (c: Buffer) => {
+            bytes += c.length;
+            if (bytes > 512 * 1024) {
+              res.destroy(new Error('ttml too large'));
+              return;
+            }
+            chunks.push(c);
+          });
+          res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+          res.on('error', reject);
+        },
+      );
+      req.on('timeout', () => req.destroy(new Error('ttml timeout')));
+      req.on('error', reject);
+    });
+  }
+
+  private hasWords(lines: LyricLine[]): boolean {
+    return lines.some((l) => Array.isArray(l.words) && l.words.length > 0);
+  }
+
+  private mergeTranslations(lines: LyricLine[], trs: LyricLine[]): LyricLine[] {
+    if (!trs.length) return lines;
+    return lines.map((l) => {
+      if (l.tr) return l;
+      const tr = trs.find((x) => Math.abs(x.t - l.t) <= 0.8)?.text;
+      return tr && tr !== l.text ? { ...l, tr } : l;
+    });
+  }
+
+  /**
+   * AMLL TTML DB 按网易云曲目 ID 提供社区逐字时间轴（CC0 词级时间部分；歌词文本版权归原作者）。
+   * 只请求公开 ID；镜像优先、raw GitHub 兜底，任一失败或没有逐字都返回 null 回落逐行歌词。
+   */
+  private async fetchAmllTtml(neteaseId: number, timeout = 3500): Promise<LyricLine[] | null> {
+    const id = String(Math.trunc(Number(neteaseId)));
+    if (!/^\d+$/.test(id)) return null;
+    const urls = [
+      `https://amll-ttml-db.stevexmh.net/ncm/${id}`,
+      `https://raw.githubusercontent.com/amll-dev/amll-ttml-db/refs/heads/main/ncm-lyrics/${id}.ttml`,
+      `https://cdn.jsdelivr.net/gh/amll-dev/amll-ttml-db@main/ncm-lyrics/${id}.ttml`,
+    ];
+    const deadline = Date.now() + Math.max(1500, timeout + 1200);
+    for (const url of urls) {
+      const remain = deadline - Date.now();
+      if (remain <= 250) break;
+      try {
+        const text = await this.httpGetText(url, Math.min(timeout, remain));
+        if (!/<tt[\s>]/i.test(text) || !/<p[\s>]/i.test(text)) continue;
+        const lines = parseTtml(text);
+        if (lines.length && this.hasWords(lines)) return lines;
+      } catch {
+        /* 换下一个源 */
+      }
+    }
+    return null;
   }
 
   /**
@@ -676,28 +777,72 @@ export class ServerService {
     return exact[0] ?? versions[0] ?? null;
   }
 
-  /** 对齐旧版 C# 的抓取逻辑：搜「曲名 + ヨルシカ」→ 取歌词 → 按时间合并中文翻译 */
-  private async fetchLyricsFromNetease(title: string, duration?: number, hintDuration?: number): Promise<LyricsResult> {
-    const chosen = await this.searchNeteaseSong(title, duration, 7000, hintDuration);
+  /**
+   * 搜「曲名 + ヨルシカ」→ 取歌词：优先网易云逐字 yrc / AMLL TTML 逐字（按同一网易云 ID），
+   * 失败则回退到网易云逐行 LRC，并按时间合并中文翻译。
+   */
+  private async fetchLyricsFromNetease(
+    title: string,
+    duration?: number,
+    hintDuration?: number,
+    timeout = 7000,
+  ): Promise<LyricsResult> {
+    const chosen = await this.searchNeteaseSong(title, duration, timeout, hintDuration);
     if (!chosen) return { ok: false, lines: [] };
     const id = chosen.id;
     const durationMs = Number(chosen.duration);
     const refDuration = Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs) / 1000 : undefined;
+    const checkedAt = Date.now();
 
     const lyric = await this.httpGetJson<{
       lrc?: { lyric?: string };
       tlyric?: { lyric?: string };
-    }>(`https://music.163.com/api/song/lyric?id=${id}&lv=1&kv=1&tv=-1`);
+      yrc?: { lyric?: string };
+    }>(`https://music.163.com/api/song/lyric?id=${id}&lv=1&kv=1&tv=-1&yv=1&ytv=1&ytl=1&yrom=1`);
 
-    const lines = parseLrc(String(lyric.lrc?.lyric ?? ''));
-    if (!lines.length || isInstrumentalNotice(lines)) return { ok: false, lines: [] };
     const trs = parseLrc(String(lyric.tlyric?.lyric ?? ''));
+    const lrcLines = parseLrc(String(lyric.lrc?.lyric ?? ''));
+    const lrcUsable = lrcLines.length > 0 && !isInstrumentalNotice(lrcLines);
+    const baseMerged = lrcUsable ? this.mergeTranslations(lrcLines, trs) : [];
 
-    const merged: LyricLine[] = lines.map((l) => {
-      const tr = trs.find((x) => Math.abs(x.t - l.t) <= 0.6)?.text;
-      return tr && tr !== l.text ? { t: l.t, text: l.text, tr } : { t: l.t, text: l.text };
-    });
-    return { ok: true, src: 'netease', lines: merged, ...(refDuration ? { refDuration } : {}) };
+    // 1) 如果网易云直接返回了 yrc 逐字歌词，优先使用
+    const yrcText = String(lyric.yrc?.lyric ?? '');
+    if (yrcText) {
+      const yrcLines = parseYrc(yrcText);
+      if (yrcLines.length && this.hasWords(yrcLines) && !isInstrumentalNotice(yrcLines)) {
+        const merged = this.mergeTranslations(yrcLines, trs);
+        return {
+          ok: true,
+          src: 'netease+yrc',
+          lines: merged,
+          ...(refDuration ? { refDuration } : {}),
+          wordsCheckedAt: checkedAt,
+        };
+      }
+    }
+
+    // 2) 同一网易云曲目 ID 的 AMLL TTML DB 社区逐字歌词
+    const amll = await this.fetchAmllTtml(id);
+    if (amll && amll.length && this.hasWords(amll) && !isInstrumentalNotice(amll)) {
+      const merged = this.mergeTranslations(amll, trs);
+      return {
+        ok: true,
+        src: 'netease+amll',
+        lines: merged,
+        ...(refDuration ? { refDuration } : {}),
+        wordsCheckedAt: checkedAt,
+      };
+    }
+
+    // 3) 普通逐行 LRC
+    if (!baseMerged.length) return { ok: false, lines: [] };
+    return {
+      ok: true,
+      src: 'netease',
+      lines: baseMerged,
+      ...(refDuration ? { refDuration } : {}),
+      wordsCheckedAt: checkedAt,
+    };
   }
 
   /** 只查录音室参考时长（网易云搜索结果的 duration 毫秒）；查不到返回 undefined */
@@ -716,6 +861,7 @@ interface LyricLine {
   t: number;
   text: string;
   tr?: string;
+  words?: LyricWord[];
 }
 
 interface NeteaseSearchSong {
@@ -732,6 +878,8 @@ interface LyricsResult {
   refDuration?: number;
   /** 这份本地歌词缓存对应的实际音频时长（秒） */
   audioDuration?: number;
+  /** 最近一次确认逐字歌词（已查询过 AMLL/网易云）的时间戳 */
+  wordsCheckedAt?: number;
   lines: LyricLine[];
 }
 

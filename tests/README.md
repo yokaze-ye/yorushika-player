@@ -4,7 +4,7 @@
 
 ```powershell
 pnpm install
-pnpm run test:unit       # 17 组纯函数 / 安全边界单测，不启动界面
+pnpm run test:unit       # 18 组纯函数 / 安全边界单测，不启动界面
 pnpm run test:release    # 8 组发布工具单测：固定公钥验签、别名校验、密钥备份/恢复
 pnpm run build:test      # 构建带测试钩子的渲染层；不要用于发布
 pnpm run test:offline    # 33 项，不需要外部网络，也不读取真实用户缓存

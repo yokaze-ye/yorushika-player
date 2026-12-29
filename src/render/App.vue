@@ -9,6 +9,7 @@ import TopBar from './components/TopBar.vue';
 import { installAutoTranslate } from './lib/i18n';
 import { t } from './lib/i18n';
 import { checkForUpdates, updates } from './lib/updates';
+import { initDesktopLyricsSync } from './lib/desktop-lyrics';
 import {
   bili,
   ensureLibraryLoaded,
@@ -316,6 +317,7 @@ function scheduleStartupUpdateCheck(): void {
 }
 
 onMounted(() => {
+  initDesktopLyricsSync();
   void ensureLibraryLoaded();
   void loadVersion();
   void loadAbout();

@@ -21,6 +21,12 @@ export default defineConfig(({ mode }) => ({
     emptyOutDir: true,
     target: 'chrome130',
     sourcemap: true,
+    rollupOptions: {
+      input: {
+        main: path.join(root, 'src/render/index.html'),
+        desktopLyrics: path.join(root, 'src/render/desktop-lyrics.html'),
+      },
+    },
   },
   server: {
     port: 5173,

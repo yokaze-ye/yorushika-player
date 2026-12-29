@@ -32,6 +32,7 @@ fs.writeFileSync(
     '## Data sources and attributions',
     '',
     '- `resources/sung-readings.json`: singing-pronunciation readings compiled from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics. Only word-reading pairs are stored, not full lyrics. This project claims no ownership of the original lyrics or readings; for personal study only; please respect UtaTen\'s terms.',
+    '- Word-level lyric timings are fetched from AMLL TTML DB (https://github.com/amll-dev/amll-ttml-db), a community-maintained library matched by NetEase Cloud Music track ID. Contributed timings are CC0 where applicable; lyric texts remain the property of their respective rights holders. For personal study only.',
     '',
   ].join('\n'),
   'utf8',

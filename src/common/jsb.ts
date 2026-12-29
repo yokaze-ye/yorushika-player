@@ -29,6 +29,11 @@ export const JSB_CHANNELS = [
   'shell.openExternal',
   /** 退出应用 */
   'app.quit',
+  /** 桌面歌词：显示/隐藏、锁定（锁定后鼠标穿透）、当前状态、歌词/时间轴更新 */
+  'desktopLyrics.setVisible',
+  'desktopLyrics.setLocked',
+  'desktopLyrics.state',
+  'desktopLyrics.update',
 ] as const;
 
 export type JsbChannel = (typeof JSB_CHANNELS)[number];
@@ -75,4 +80,8 @@ export interface YoruBridge {
   pathForFile(file: unknown): string;
   /** 订阅主进程全局媒体键（耳机/键盘上的播放、上一首、下一首等）；返回取消订阅函数 */
   onMediaKey(handler: (action: MediaKeyAction) => void): () => void;
+  /** 桌面歌词窗口：订阅主进程转发的歌词与播放进度 */
+  onDesktopLyrics?(handler: (payload: import('./desktop-lyrics').DesktopLyricsPayload) => void): () => void;
+  /** 桌面歌词窗口/主窗口：订阅显示与锁定状态 */
+  onDesktopLyricsState?(handler: (state: import('./desktop-lyrics').DesktopLyricsState) => void): () => void;
 }

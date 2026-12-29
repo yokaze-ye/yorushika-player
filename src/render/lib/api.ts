@@ -13,6 +13,7 @@ import type {
 import type { LyricTiming } from './lyricTiming';
 import { t } from './i18n';
 import type { UpdateCheckResult } from '../../common/update';
+import type { LyricWord } from '../../common/lyrics';
 import { apiBase, apiUrl as url, getJson, getText } from './http';
 
 export { apiBase };
@@ -21,6 +22,8 @@ export interface LyricLine {
   t: number;
   text: string;
   tr?: string;
+  /** 逐字/逐词时间轴；缺失时按行高亮 */
+  words?: LyricWord[];
 }
 
 export interface FuriganaSeg {

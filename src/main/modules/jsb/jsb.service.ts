@@ -1,10 +1,11 @@
 import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
-import { ipcMain, shell, type IpcMainInvokeEvent } from 'electron';
+import { ipcMain, shell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron';
 import { isJsbChannel, type HostInfo, type JsbRequest, type JsbResponse } from '../../../common/jsb';
 import { AppLogger } from '../../core/logger.service';
 import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { VersionService } from '../version/version.service';
 import { WindowService } from '../window/window.service';
+import { DesktopLyricsService } from '../desktop-lyrics/desktop-lyrics.service';
 import { isAllowedExternalUrl } from '../../../common/external-url';
 
 /**
@@ -16,6 +17,7 @@ export class JsbService implements OnModuleInit {
   constructor(
     @Inject(AppLogger) private readonly log: AppLogger,
     @Inject(WindowService) private readonly window: WindowService,
+    @Inject(DesktopLyricsService) private readonly desktopLyrics: DesktopLyricsService,
     @Inject(VersionService) private readonly version: VersionService,
     @Inject(APP_PATHS) private readonly paths: AppPaths,
   ) {}
@@ -23,28 +25,43 @@ export class JsbService implements OnModuleInit {
   onModuleInit(): void {
     ipcMain.removeHandler('jsb:call');
     ipcMain.handle('jsb:call', (event, req: JsbRequest): Promise<JsbResponse> => {
-      if (!this.isTrustedSender(event)) {
+      const sender = this.senderKind(event);
+      if (!sender) {
         this.log.warn('JSB 拒绝非主窗口来源的调用');
         return Promise.resolve({ ok: false, error: 'untrusted sender' });
+      }
+      if (sender === 'lyrics' && !['desktopLyrics.setLocked', 'desktopLyrics.setVisible', 'desktopLyrics.state'].includes(String(req?.channel))) {
+        return Promise.resolve({ ok: false, error: 'channel not allowed for lyrics window' });
       }
       return this.dispatch(req);
     });
     this.log.info('JSB 通道已就绪');
   }
 
-  /** 只接受主窗口主 frame、且来源同源的 JSB 调用。 */
-  private isTrustedSender(event: IpcMainInvokeEvent): boolean {
-    const win = this.window.getWindow();
-    if (!win || win.isDestroyed() || event.sender !== win.webContents) return false;
-    const frame = event.senderFrame;
-    if (!frame || frame !== win.webContents.mainFrame) return false;
-    try {
-      const src = new URL(frame.url);
-      const app = new URL(win.webContents.getURL());
-      return (src.protocol === 'http:' || src.protocol === 'https:') && src.origin === app.origin && !src.username && !src.password;
-    } catch {
-      return false;
+  /** 只接受主窗口或桌面歌词窗口的主 frame、且来源与自身页面同源的 JSB 调用。 */
+  private senderKind(event: IpcMainInvokeEvent): 'main' | 'lyrics' | null {
+    const candidates: Array<['main' | 'lyrics', BrowserWindow | null]> = [
+      ['main', this.window.getWindow()],
+      ['lyrics', this.desktopLyrics.getWindow()],
+    ];
+    for (const [kind, win] of candidates) {
+      if (!win || win.isDestroyed() || event.sender !== win.webContents) continue;
+      const frame = event.senderFrame;
+      if (!frame || frame !== win.webContents.mainFrame) return null;
+      try {
+        const src = new URL(frame.url);
+        const app = new URL(win.webContents.getURL());
+        const ok =
+          (src.protocol === 'http:' || src.protocol === 'https:') &&
+          src.origin === app.origin &&
+          !src.username &&
+          !src.password;
+        return ok ? kind : null;
+      } catch {
+        return null;
+      }
     }
+    return null;
   }
 
   private hostInfo(): HostInfo {
@@ -105,6 +122,14 @@ export class JsbService implements OnModuleInit {
         case 'app.quit':
           this.window.close();
           return { ok: true };
+        case 'desktopLyrics.setVisible':
+          return { ok: true, data: this.desktopLyrics.setVisible(!!req.payload) };
+        case 'desktopLyrics.setLocked':
+          return { ok: true, data: this.desktopLyrics.setLocked(!!req.payload) };
+        case 'desktopLyrics.state':
+          return { ok: true, data: this.desktopLyrics.state() };
+        case 'desktopLyrics.update':
+          return this.desktopLyrics.update(req.payload);
         default:
           return { ok: false, error: 'unhandled channel' };
       }

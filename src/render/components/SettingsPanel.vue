@@ -5,6 +5,12 @@ import { lang, setLang, t } from '../lib/i18n';
 import { api } from '../lib/api';
 import { checkForUpdates, openUpdatePage, setAutoUpdateCheck, updates } from '../lib/updates';
 import {
+  desktopLyrics,
+  refreshDesktopLyricsState,
+  setDesktopLyricsLocked,
+  setDesktopLyricsVisible,
+} from '../lib/desktop-lyrics';
+import {
   about,
   appVersion,
   bili,
@@ -18,6 +24,12 @@ import {
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
+function toggleDesktopLyrics(): void {
+  void setDesktopLyricsVisible(!desktopLyrics.visible);
+}
+function toggleDesktopLyricsLock(): void {
+  void setDesktopLyricsLocked(!desktopLyrics.locked);
+}
 
 const langs: Array<{ id: Lang; label: string }> = [
   { id: 'zh', label: '简体中文' },
@@ -49,6 +61,7 @@ watch(
   () => props.open,
   (open) => {
     if (open && bili.enabled) void loadBiliStatus();
+    if (open) void refreshDesktopLyricsState();
   },
   { immediate: true },
 );
@@ -253,6 +266,41 @@ const updateState = computed(() => {
             <i />
           </button>
         </div>
+      </div>
+
+      <div v-if="desktopLyrics.supported" class="desktop-lyrics-pref">
+        <div>
+          <b>{{ t('desktopLyrics.title') }}</b>
+          <span>{{ t('desktopLyrics.note') }}</span>
+        </div>
+        <button
+          class="switch"
+          type="button"
+          role="switch"
+          :aria-checked="desktopLyrics.visible"
+          :aria-label="t('desktopLyrics.title')"
+          :class="{ on: desktopLyrics.visible }"
+          @click="toggleDesktopLyrics"
+        >
+          <i />
+        </button>
+      </div>
+      <div v-if="desktopLyrics.supported && desktopLyrics.visible" class="desktop-lyrics-pref">
+        <div>
+          <b>{{ t('desktopLyrics.lock') }}</b>
+          <span>{{ t('desktopLyrics.lockNote') }}</span>
+        </div>
+        <button
+          class="switch"
+          type="button"
+          role="switch"
+          :aria-checked="desktopLyrics.locked"
+          :aria-label="t('desktopLyrics.lock')"
+          :class="{ on: desktopLyrics.locked }"
+          @click="toggleDesktopLyricsLock"
+        >
+          <i />
+        </button>
       </div>
 
       <div class="settings-ver">{{ versionText }}</div>

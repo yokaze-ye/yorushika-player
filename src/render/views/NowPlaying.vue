@@ -1,18 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Cover from '../components/Cover.vue';
-import { api, type FuriganaSeg, type LyricLine } from '../lib/api';
 import { t } from '../lib/i18n';
 import { useNowPlayingScene } from '../composables/useNowPlayingScene';
 import {
-  autoTimingForDuration,
   estimatePlaybackTime,
   findActiveLyricIndex,
   formatOffset,
-  IDENTITY_TIMING,
   mapLyricTime,
-  normalizeTiming,
-  type LyricTiming,
 } from '../lib/lyricTiming';
 import {
   albumById,
@@ -23,9 +18,19 @@ import {
   fmt,
   player,
   setVolume,
-  toast,
   togglePlay,
 } from '../lib/store';
+import {
+  lines,
+  lyricsLoading,
+  timing,
+  study,
+  furi,
+  nudgeLyric,
+  resetLyricTiming,
+  toggleStudy,
+} from '../lib/lyrics-state';
+import type { LyricWord } from '../../common/lyrics';
 
 const {
   sceneOn,
@@ -53,47 +58,10 @@ const album = computed(() => {
 const coverIndex = computed(() => (album.value ? catalog.albums.indexOf(album.value) : 0));
 const sub = computed(() => (album.value ? album.value.title : t('player.single')));
 
-/* ---------------- 歌词 ---------------- */
-const lines = ref<LyricLine[]>([]);
+/* ---------------- 歌词（状态来自全局 lyrics-state） ---------------- */
 const activeLine = ref(-1);
-const lyricsLoading = ref(false);
-/** 歌词对应的录音室版本时长（秒，来自网易云搜索结果） */
-const refDuration = ref(0);
-/** 歌词时间轴适配：恒等 / 按时长缩放 / 用户微调 / CD 分段锚点 */
-const timing = ref<LyricTiming>({ ...IDENTITY_TIMING });
 const syncOpen = ref(false);
-let timingSeq = 0;
-let lyricsSeq = 0;
-let lyricsSignature = '';
-
-function autoTiming(): LyricTiming {
-  if (player.online) return autoTimingForDuration(refDuration.value, player.duration);
-  return { ...IDENTITY_TIMING };
-}
-
-async function resolveTiming(): Promise<void> {
-  const seq = ++timingSeq;
-  timing.value = autoTiming();
-  const key = player.sourceKey;
-  if (!key) return;
-  const saved = await api.lyricTiming(key);
-  if (seq !== timingSeq) return;
-  if (saved) timing.value = normalizeTiming(saved);
-}
-
-function nudgeLyric(delta: number): void {
-  const base = timing.value;
-  const offset = Math.round(((Number(base.offset) || 0) + delta) * 10) / 10;
-  timing.value = { ...base, offset, mode: base.anchors?.length ? base.mode : 'manual' };
-  void api.saveLyricTiming(player.sourceKey, timing.value);
-  toast(`${t('np.sync.toastOffset')} ${formatOffset(offset)}`);
-}
-
-function resetLyricTiming(): void {
-  void api.saveLyricTiming(player.sourceKey, null);
-  timing.value = autoTiming();
-  toast(player.online ? t('np.sync.toastResetOnline') : t('np.sync.toastResetLocal'));
-}
+const karaokeClock = ref(0);
 
 const offsetLabel = computed(() => formatOffset(timing.value.offset));
 const autoScaleLabel = computed(() => {
@@ -101,112 +69,18 @@ const autoScaleLabel = computed(() => {
   return sc && Math.abs(sc - 1) >= 0.005 ? `×${sc.toFixed(4)}` : '';
 });
 
-/* 学习模式：歌词放大 + 汉字上方标平假名 */
-const study = ref(false);
-const furi = ref<FuriganaSeg[][]>([]);
-const furiLoading = ref(false);
-
-async function loadFurigana(title: string): Promise<void> {
-  if (!title || (player.sourceKey.startsWith('cd:') && !player.cdRecognized)) {
-    furi.value = [];
-    return;
-  }
-  if (!player.online && player.duration <= 0) {
-    // 等音频时长就绪再带时长请求，避免按错误版本取歌词/注音
-    furi.value = [];
-    return;
-  }
-  const duration = !player.online && player.duration > 0 ? player.duration : undefined;
-  furiLoading.value = true;
-  try {
-    const r = await api.furigana(title, duration);
-    if (player.title !== title) return;
-    furi.value = r.ok ? r.lines : [];
-  } finally {
-    furiLoading.value = false;
-  }
+function wordStyle(w: LyricWord): Record<string, string> {
+  const now = karaokeClock.value;
+  if (now >= w.e) return {};
+  if (now <= w.t) return { color: 'rgba(17,17,16,.28)' };
+  const p = Math.max(0, Math.min(1, (now - w.t) / Math.max(0.02, w.e - w.t))) * 100;
+  return {
+    color: 'transparent',
+    backgroundImage: `linear-gradient(to right, var(--ink) ${p}%, rgba(17,17,16,.28) ${p}%)`,
+    WebkitBackgroundClip: 'text',
+    backgroundClip: 'text',
+  };
 }
-
-function toggleStudy(): void {
-  study.value = !study.value;
-  if (study.value && !furi.value.length) void loadFurigana(player.title);
-}
-
-async function loadLyrics(title: string): Promise<void> {
-  const seq = ++lyricsSeq;
-  const duration = !player.online && player.duration > 0 ? player.duration : undefined;
-  lyricsSignature = lyricsSignatureFor(title);
-  lines.value = [];
-  activeLine.value = -1;
-  refDuration.value = 0;
-  timing.value = { ...IDENTITY_TIMING };
-  lyricsLoading.value = !!title;
-  if (!title || (player.sourceKey.startsWith('cd:') && !player.cdRecognized)) {
-    lyricsLoading.value = false;
-    return;
-  }
-  try {
-    const hint = player.online && player.duration > 0 ? player.duration : undefined;
-    const r = await api.lyrics(title, duration, hint);
-    if (seq !== lyricsSeq || player.title !== title) return;
-    lines.value = r.lines ?? [];
-    refDuration.value = Number(r.refDuration) || 0;
-  } finally {
-    if (seq === lyricsSeq) lyricsLoading.value = false;
-  }
-}
-
-function lyricsSignatureFor(title: string): string {
-  return title + '|' + (player.online ? 'online' : Math.round(player.duration * 10) / 10);
-}
-
-watch(
-  () => player.title,
-  () => {
-    furi.value = [];
-  },
-);
-
-// 本地文件要等 <audio> 的 duration 就绪后再带时长取歌词；
-// 在线音源只用标题（其时长要和录音室 LRC 自动缩放适配，不能按时长拒绝同一首歌）。
-watch(
-  () => [player.title, player.online, player.duration] as const,
-  ([title, online, duration]) => {
-    if (!title) {
-      ++lyricsSeq;
-      lyricsSignature = '';
-      lines.value = [];
-      activeLine.value = -1;
-      refDuration.value = 0;
-      timing.value = { ...IDENTITY_TIMING };
-      lyricsLoading.value = false;
-      return;
-    }
-    if (!online && duration <= 0) {
-      ++lyricsSeq;
-      lyricsSignature = '';
-      lines.value = [];
-      activeLine.value = -1;
-      refDuration.value = 0;
-      timing.value = { ...IDENTITY_TIMING };
-      lyricsLoading.value = true;
-      return;
-    }
-    const sig = lyricsSignatureFor(title);
-    if (sig === lyricsSignature) return;
-    void loadLyrics(title);
-    if (study.value) void loadFurigana(title);
-  },
-  { immediate: true },
-);
-
-// 换歌 / 换音源 / 时长已知后重新解析时间轴：在线音源按时长自动适配，再叠加该音源已保存的手动偏移
-watch(
-  () => [player.title, player.sourceKey, player.online, player.duration, refDuration.value] as const,
-  () => {
-    void resolveTiming();
-  },
-);
 
 watch(
   () => player.current,
@@ -295,6 +169,7 @@ function lyricTick(now: number): void {
     { position: anchorPosition, at: anchorAt, playing, rate: 1, duration: player.duration },
     now,
   );
+  karaokeClock.value = estimated;
   const idx = activeIndexAt(estimated);
   if (idx !== activeLine.value) activeLine.value = idx;
   lyricFrame = window.requestAnimationFrame(lyricTick);
@@ -397,6 +272,9 @@ watch(activeLine, (idx) => {
               <ruby v-if="seg.r">{{ seg.s }}<rt>{{ seg.r }}</rt></ruby>
               <template v-else>{{ seg.s }}</template>
             </template>
+          </template>
+          <template v-else-if="i === activeLine && l.words && l.words.length">
+            <span v-for="(w, k) in l.words" :key="k" class="kw" :style="wordStyle(w)">{{ w.text }}</span>
           </template>
           <template v-else>{{ l.text }}</template>
         </div>

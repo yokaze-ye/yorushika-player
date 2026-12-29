@@ -7,7 +7,7 @@ import { autoTimingForDuration, estimatePlaybackTime, findActiveLyricIndex, mapL
 import { Matcher, cleanName, nameCandidates, leadingTrackNumber, normKey, score } from '../src/main/modules/library/match.ts';
 import crypto from 'node:crypto';
 import { signUpdateManifest, verifyUpdateManifest } from '../build/update-manifest.mjs';
-import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseLrc } from '../src/common/lyrics.ts';
+import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseLrc, parseTtml, parseYrc } from '../src/common/lyrics.ts';
 import { rankBiliCandidates } from '../src/common/bili-rank.ts';
 import { compareVersions, evaluateUpdate } from '../src/common/update.ts';
 import { isOfficialReleaseAssetUrl } from '../src/common/update-url.ts';
@@ -113,6 +113,42 @@ test('LRC: 多时间戳拆行、排序、credit 过滤、忽略无时间戳行',
   assert.equal(parseLrc('').length, 0);
   assert.equal(isCredit('作曲 : n-buna'), true);
   assert.equal(isCredit('普通の歌詞'), false);
+});
+
+test('逐字歌词解析：Enhanced LRC / YRC / TTML', () => {
+  const enhanced = parseLrc('[00:01.00]<00:01.00>Hello <00:01.50>world<00:02.00>\n[00:03.00]next');
+  assert.equal(enhanced.length, 2);
+  assert.equal(enhanced[0].text, 'Hello world');
+  assert.deepEqual(enhanced[0].words, [
+    { t: 1, e: 1.5, text: 'Hello ' },
+    { t: 1.5, e: 2, text: 'world' },
+  ]);
+  assert.equal(enhanced[1].words, undefined);
+
+  const yrc = parseYrc('[1000,2000](1000,500,0)あ(1500,500,0)い(2000,1000,0)う');
+  assert.equal(yrc.length, 1);
+  assert.equal(yrc[0].t, 1);
+  assert.equal(yrc[0].text, 'あいう');
+  assert.deepEqual(yrc[0].words, [
+    { t: 1, e: 1.5, text: 'あ' },
+    { t: 1.5, e: 2, text: 'い' },
+    { t: 2, e: 3, text: 'う' },
+  ]);
+
+  const ttml = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:ttm="http://www.w3.org/ns/ttml#metadata"><body><div>
+    <p begin="1.000" end="3.000"><span begin="1.000" end="1.500">あ</span><span begin="1.500" end="2.000">い</span><span ttm:role="x-translation" xml:lang="zh-Hans">你好</span></p>
+    <p begin="3.000" end="4.000">う</p>
+  </div></body></tt>`;
+  const ttmlLines = parseTtml(ttml);
+  assert.equal(ttmlLines.length, 2);
+  assert.equal(ttmlLines[0].text, 'あい');
+  assert.equal(ttmlLines[0].tr, '你好');
+  assert.deepEqual(ttmlLines[0].words, [
+    { t: 1, e: 1.5, text: 'あ' },
+    { t: 1.5, e: 2, text: 'い' },
+  ]);
+  assert.equal(ttmlLines[1].text, 'う');
+  assert.equal(ttmlLines[1].words, undefined);
 });
 
 test('歌词匹配：时长容差/纯音乐占位/规范化', () => {

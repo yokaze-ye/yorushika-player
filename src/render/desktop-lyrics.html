@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"
+    />
+    <title>桌面歌词</title>
+  </head>
+  <body>
+    <div id="dl" class="dl">
+      <div class="dl-controls">
+        <button id="dl-lock" class="dl-btn" type="button" title="锁定桌面歌词（锁定后鼠标穿透）" aria-label="锁定桌面歌词">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="5.5" y="10.5" width="13" height="9" rx="2" />
+            <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" />
+          </svg>
+        </button>
+        <button id="dl-close" class="dl-btn" type="button" title="隐藏桌面歌词" aria-label="隐藏桌面歌词">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m5.5 5.5 13 13M18.5 5.5l-13 13" />
+          </svg>
+        </button>
+      </div>
+      <div id="dl-current" class="dl-current"><span class="dl-placeholder">桌面歌词</span></div>
+      <div id="dl-tr" class="dl-tr"></div>
+      <div id="dl-next" class="dl-next"></div>
+    </div>
+    <script type="module" src="./desktop-lyrics.ts"></script>
+  </body>
+</html>
