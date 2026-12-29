@@ -1,6 +1,6 @@
 /**
  * CD / 光驱支持（Windows）
- * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: GPL-3.0-only
  *
  * 通过随包携带的 PowerShell + C# helper 读取光驱 TOC，并把 CDDA 音频扇区抓成 WAV。
  * 抓轨文件保存在数据目录的 cd/<discId>/track-XX.wav；光驱里没有盘时返回空 disc。

@@ -1,4 +1,4 @@
-Yorushika Player 1.3.1 (Linux x64, experimental)
+Yorushika Player 1.3.2 (Linux x64, experimental)
 ===================================================
 
 This is an experimental Linux build produced by cross-building the existing
@@ -49,7 +49,11 @@ Data directories
 
 License / credits / data sources
 --------------------------------
-Fan project, MIT code. Songs, MVs and trademarks belong to their respective owners.
+Fan project. Yorushika Player is licensed under GPL-3.0-only; see LICENSE and
+NOTICE.md for the full license, copyright and third-party attributions.
+Complete corresponding source for this release is available from the project
+repository at the matching version tag; GitHub Releases also provide source
+archives. Songs, MVs and trademarks belong to their respective owners.
 Verify the SHA-256 of this tar.gz against the matching .sha256 file on the
 Releases page. Ed25519 release manifests cover the Windows zip; the Linux
 tar.gz is covered by SHA-256.
@@ -63,4 +67,5 @@ Word-level lyric timings may come from AMLL TTML DB
 lyric data; lyric texts and timings belong to their respective rights holders.
 The Windows-only CD helper under resources/cd-stream is GPL-3.0-or-later
 (GNU libcdio 2.4.0 patched; GNU libiconv 1.19.1 LGPL-2.1-or-later), with full
-source and license texts bundled; CD playback is disabled on Linux.
+source, patches, MSYS2 build recipe and license texts bundled; CD playback is
+disabled on Linux.

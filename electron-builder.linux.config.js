@@ -14,6 +14,8 @@ module.exports = {
   extraFiles: [
     { from: 'build/start-yorushika.sh', to: 'start-yorushika.sh' },
     { from: 'build/README-linux.txt', to: 'README-linux.txt' },
+    { from: 'LICENSE', to: 'LICENSE' },
+    { from: 'NOTICE.md', to: 'NOTICE.md' },
   ],
   linux: {
     target: [{ target: 'tar.gz', arch: ['x64'] }],

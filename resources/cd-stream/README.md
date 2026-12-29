@@ -4,9 +4,13 @@ Yorushika Player 的 CD-DA 读取组件。它读取光驱上的音频 CD，并�
 写到标准输出（每个扇区 2352 字节，Windows 上为小端）。播放器主进程按范围消费这些 PCM，自己缓存并
 通过本地 HTTP 以 WAV 形式交给渲染层的 `<audio>`。
 
+Yorushika Player 主程序按 GPL-3.0-only 发布；本 helper 是独立程序，自身源码仍按
+GPL-3.0-or-later 分发（见下方“helper 自身”）。GNU libcdio 保持 GPL-3.0-or-later，
+GNU libiconv 运行库为 LGPL-2.1-or-later。
+
 ## 文件
 
-- `../yoru-cd-stream.exe` — 本目录源码构建出的可执行文件。
+- `../yoru-cd-stream.exe` — 本目录源码构建出的可执行文件；helper 自身以 GPL-3.0-or-later 发布。
 - `../libiconv-2.dll` — GNU libiconv 1.19.1（LGPL-2.1-or-later）运行库。
 - `LICENSE-libcdio-GPL-3.0.txt` — libcdio 的 GPL-3.0-or-later 许可。
 - `LICENSE-libiconv-LGPL-2.1.txt`、`LICENSE-libiconv-GPL-3.0.txt` — libiconv 的许可。
@@ -45,6 +49,16 @@ Yorushika Player 的 CD-DA 读取组件。它读取光驱上的音频 CD，并�
 - 许可：LGPL-2.1-or-later（库；`LICENSE-libiconv-LGPL-2.1.txt`）。
 - 打包的是 MSYS2 UCRT64 的 `mingw-w64-ucrt-x86_64-libiconv` 运行库 `libiconv-2.dll`，
   放在 exe 同目录，由 Windows 加载器查找；可替换为兼容的 libiconv-2.dll。
+- 对应源码与 MSYS2 构建材料已随包提供：
+  - `source/libiconv-1.19.1.tar.gz` — GNU libiconv 1.19.1 上游完整源码
+    （SHA-256 `9a06844846d664d7122161700c10a64480d7c7bcead3091925a785b38c91edab`）；
+  - `source/PKGBUILD-libiconv` — MSYS2 `mingw-w64-libiconv` 1.19.1-1 构建配方；
+  - `source/0002-fix-cr-for-awk-in-configure.all.patch` 与
+    `source/0003-add-cp65001-as-utf8-alias.patch` — 配方使用的两个补丁；
+  - `source/iconv.pc` — 配方使用的 pkg-config 模板。
+- MSYS2 配方来源：<https://github.com/msys2/MINGW-packages/tree/master/mingw-w64-libiconv>
+  （`mingw-w64-libiconv` 1.19.1-1；下载时版本见 `PKGBUILD-libiconv` 内的 `pkgver/pkgrel`）。
+- 这些补丁、模板和上游源码随包保留，便于接收者重新构建同一版本的 libiconv 运行库。
 
 ## helper 自身
 

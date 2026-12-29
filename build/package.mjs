@@ -70,6 +70,8 @@ for (const rel of [
   'build/README.txt',
   'build/README-linux.txt',
   'build/README-win-linux-bundle.txt',
+  'LICENSE',
+  'NOTICE.md',
 ]) {
   const f = path.join(root, rel);
   if (fs.existsSync(f)) h.update(rel + '\0').update(fs.readFileSync(f)).update('\0');

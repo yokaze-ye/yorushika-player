@@ -709,7 +709,7 @@ export class ServerService {
         url,
         {
           headers: {
-            'User-Agent': 'YorushikaPlayer/1.3.1',
+            'User-Agent': 'YorushikaPlayer/1.3.2',
             Accept: 'application/xml,text/xml,text/plain,*/*',
             ...headers,
           },

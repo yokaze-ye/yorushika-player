@@ -26,8 +26,10 @@ module.exports = {
   ],
   extraFiles: [
     { from: 'build/run-yorushika.cmd', to: 'run-yorushika.cmd' },
-      { from: 'build/start-yorushika.cmd', to: '启动播放器（首次使用请双击）.cmd' },
+    { from: 'build/start-yorushika.cmd', to: '启动播放器（首次使用请双击）.cmd' },
     { from: 'build/README.txt', to: 'README.txt' },
+    { from: 'LICENSE', to: 'LICENSE' },
+    { from: 'NOTICE.md', to: 'NOTICE.md' },
   ],
   asar: true,
   // 没有原生模块（NestJS / kuromoji / rxjs 均为纯 JS），跳过 @electron/rebuild，

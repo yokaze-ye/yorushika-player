@@ -17,7 +17,7 @@ interface BuildInfo {
 }
 
 const AUTHOR = '时雨丸子';
-const LICENSE = 'MIT';
+const LICENSE = 'GPL-3.0-only';
 
 /** 版本号：package.json 的 version + 构建时写入的日期/指纹（resources/version.json） */
 @Injectable()

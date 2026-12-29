@@ -1,7 +1,7 @@
 /**
  * Yorushika Player · 渲染层入口
  * Copyright (c) 2026 时雨丸子
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: GPL-3.0-only
  */
 import { createApp } from 'vue';
 import App from './App.vue';

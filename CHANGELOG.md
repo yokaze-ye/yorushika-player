@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.2 — 2026-12-30（许可证纠错版）
+
+- **许可证改为 GPL-3.0-only**：QQ 音乐 QRC 解密模块改编自 JPOP Corpus Tool 的 GPL-3.0-or-later 实现（上游参考 LDDC，GPL-3.0-only），不再标注为“MIT 独立实现”；项目的 LICENSE、README、package 元数据、关于面板、SPDX 文件头、随包 README、第三方声明和 SBOM 统一更新
+- 新增 `NOTICE.md`，记录项目版权、JPOP Corpus Tool 与 LDDC 的 QRC 改编来源、许可以及 CD helper 的独立组件关系；桌面安装包随附完整 `LICENSE` 与 `NOTICE.md`
+- 补齐 GNU libiconv 1.19.1 的对应源码、MSYS2 `PKGBUILD`、构建补丁和 `iconv.pc`；CD helper 仍作为独立的 GPL-3.0-or-later 组件分发（libcdio 为 GPL-3.0-or-later，libiconv 为 LGPL-2.1-or-later）
+- 完整对应源码从本仓库对应的版本标签和 GitHub Release 源码归档获取；不改变任何播放、歌词、桌面歌词或 CD 功能
+
 ## 1.3.1 — 2026-12-29（完整发布版）
 
 - 桌面歌词字号初始值改为 **42**（可调范围仍为 22–52）；已保存的自定义字号优先保留。字号从只存桌面窗口的 `localStorage` 改为写入 `prefs.json`：本地服务每次启动使用随机端口，旧存储会因 origin 改变而失效，现在重启后仍能恢复

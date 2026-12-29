@@ -1,7 +1,7 @@
 /**
  * Yorushika Player · preload 桥
  * Copyright (c) 2026 时雨丸子
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: GPL-3.0-only
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { isMediaKeyAction, type JsbChannel, type JsbRequest, type JsbResponse, type MediaKeyAction, type YoruBridge } from '../common/jsb';

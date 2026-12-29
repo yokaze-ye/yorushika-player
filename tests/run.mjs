@@ -294,7 +294,7 @@ add('boot', '启动：首页 8 张专辑 / 7 个导航 / 纸色标题栏', async
   const about = await cdp.eval(`(async()=>{const b=window.yoru.apiBase;return await fetch(b+'/api/about').then(r=>r.json())})()`);
   eq(about.author, '时雨丸子', '关于面板作者');
   assert(typeof about.buildId === 'string' && 'buildId' in about, '关于面板应带构建指纹字段');
-  eq(about.license, 'MIT', '关于面板许可证');
+  eq(about.license, 'GPL-3.0-only', '关于面板许可证');
   // 侧栏作品目录：条目高度固定 + 列表自己滚（内容放不下才出滚动条）
   const sideInfo = await cdp.eval(
     `(()=>{const a=document.querySelector('.side-albums');const row=document.querySelector('.side-album');const s=getComputedStyle(a);const r=getComputedStyle(row);return {overflow:s.overflowY,shrink:r.flexShrink,h:row.getBoundingClientRect().height}})()`,
@@ -1375,7 +1375,7 @@ add('bili', 'B 站音源：关于区折叠 / 开关 / 账号入口', async (cdp)
   await cdp.eval(`document.querySelector('.about-toggle').click()`);
   await cdp.waitFor(`!!document.querySelector('.about-details')`, '展开关于详情');
   const details = await cdp.eval(`document.querySelector('.about-details').innerText`);
-  assert(details.includes('MIT') && details.includes('许可证'), '展开后应显示许可证：' + details.slice(0, 80));
+  assert(details.includes('GPL-3.0-only') && details.includes('许可证'), '展开后应显示许可证：' + details.slice(0, 80));
   await cdp.eval(`document.querySelector('.about-toggle').click()`);
   await cdp.eval(`document.querySelector('.settings .ctl').click()`);
 });

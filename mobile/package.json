@@ -2,6 +2,7 @@
   "name": "yorushika-player-mobile",
   "private": true,
   "version": "0.1.0",
+  "license": "GPL-3.0-only",
   "description": "Yorushika Player 路 Android锛圕apacitor + 鐜版湁 Vue 3 娓叉煋灞傦級",
   "type": "module",
   "scripts": {

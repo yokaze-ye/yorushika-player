@@ -1,4 +1,4 @@
-Yorushika Player 1.3.1 (official release)
+Yorushika Player 1.3.2 (official release)
 =========================================
 
 A desktop player for the Japanese band Yorushika (ヨルシカ), built with
@@ -162,13 +162,26 @@ Credits
 Fan project. All songs, lyrics and videos belong to their respective
 owners (n-buna, suis, Universal Music Japan and the Bilibili uploaders).
 
+License and source
+------------------
+Yorushika Player is licensed under GPL-3.0-only. The full license text is in
+LICENSE; copyright, QRC adaptation attribution and third-party notices are in
+NOTICE.md. Complete corresponding source for this release is available from
+the project repository at the matching version tag, and GitHub Releases also
+provide source archives.
+
+The QQ Music QRC decryption module is adapted from JPOP Corpus Tool
+(GPL-3.0-or-later); see NOTICE.md for the upstream copyright, attribution
+and license information.
+
 CD audio streaming helper and third-party licenses
 --------------------------------------------------
 resources/yoru-cd-stream.exe is GPL-3.0-or-later and is built from patched
 GNU libcdio 2.4.0 (GPL-3.0-or-later) and GNU libiconv 1.19.1
 (LGPL-2.1-or-later). Full source, patches and license texts are included in
-resources/cd-stream/. These are separate aggregated components; the rest of
-the player remains MIT-licensed.
+resources/cd-stream/, including the GNU libiconv upstream source and the
+MSYS2 build recipe and patches used for the shipped library. These are
+separate components under their own licenses.
 
 Data sources
 ------------

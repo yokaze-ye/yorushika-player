@@ -1,7 +1,7 @@
 /**
  * Yorushika Player · 主进程入口
  * Copyright (c) 2026 时雨丸子
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: GPL-3.0-only
  */
 import 'reflect-metadata';
 import { app as electronApp, dialog, globalShortcut } from 'electron';

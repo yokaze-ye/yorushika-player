@@ -1,6 +1,6 @@
 /**
  * 首次启动解除拦截
- * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: GPL-3.0-only
  *
  * 便携版从网上下载/解压后，exe 可能带 Zone.Identifier（「来自 Internet」标记），
  * Windows 会更积极地弹 SmartScreen。应用自身无法在启动前去掉本次 exe 的标记，

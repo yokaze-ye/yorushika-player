@@ -13,7 +13,7 @@
 
 [![最新版本](https://img.shields.io/github/v/release/Yokaze-ye/yorushika-player?style=for-the-badge&label=%E6%9C%80%E6%96%B0%E7%89%88&color=1f6feb&logo=github)](https://github.com/Yokaze-ye/yorushika-player/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/Yokaze-ye/yorushika-player/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/Yokaze-ye/yorushika-player/actions/workflows/ci.yml)
-[![license](https://img.shields.io/badge/license-MIT-2ea44f?style=for-the-badge)](LICENSE)
+[![license](https://img.shields.io/badge/license-GPL--3.0--only-blue?style=for-the-badge)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-555555?style=for-the-badge&logo=windows&logoColor=white)](#下载)
 [![built with](https://img.shields.io/badge/built%20with-Electron%20%7C%20Vue%203%20%7C%20NestJS-ea7a20?style=for-the-badge&logo=electron&logoColor=white)](#开发)
 
@@ -26,7 +26,7 @@
 
 </div>
 
-> 作者：**时雨丸子** · 许可证：MIT（见 [LICENSE](LICENSE)） · 版本：以最新 Release 和程序「设置 → 关于」为准。
+> 作者：**时雨丸子** · 许可证：GPL-3.0-only（见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md)） · 版本：以最新 Release 和程序「设置 → 关于」为准。
 > 粉丝作品，不包含任何受版权保护的音频/视频文件。
 
 嗨喽，大家好，这里是b站的时雨丸子desuο(=•ω＜=)ρ⌒☆,也是驱动了自己的3G网络 来github上来上传了。这个播放器主打简洁大方，最开始的构想是源于感觉“电脑上用播放器简直是多此一举啊！！”的时候，又想听yorushika的歌，多带一个耳机也太离谱了，所以随手用ai写了一个（ai时代真是太好力），感觉这个黑白色还挺好看，然后开始疯狂蹬自行车，把这个拿出来了，算是闲暇时光的消遣吧，1.2.1版本我觉得应该是功能都差不多了，对我来说。还有这个CD读取加歌词，目前还没有在我用的光驱以外测试过，所以谨慎使用，所以如果有问题的希望b站私信我哦捏该~如果以后还有更新，会在b站上发动态的ψ(｀∇´)ψ
@@ -81,7 +81,7 @@ pnpm run test:release         # 发布校验、latest 别名与密钥备份工�
 pnpm run build:test           # E2E 专用的测试构建（保留验收钩子）
 pnpm run test:offline         # 36 项不依赖外网的界面回归
 pnpm run test:online          # 12 项 B 站 / 更新检查联网回归
-pnpm run test:linux           # WSL2/Linux 上的 1.3.1 生产包冒烟测试
+pnpm run test:linux           # WSL2/Linux 上的 1.3.2 生产包冒烟测试
 pnpm run build                # 生产构建，自动确认调试钩子已移除
 pnpm run pack:zip             # 打包 Windows x64 压缩包
 pnpm run verify:release       # 发布门禁：固定公钥验签、update.json 与包哈希
@@ -109,7 +109,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 
 ### 普通用户：核对 SHA-256（推荐）
 
-1. 在 [Releases](https://github.com/Yokaze-ye/yorushika-player/releases) 下载压缩包和对应的 `.sha256` 文件：版本化包如 `yorushika-player-1.3.1-win-x64.zip` 对应 `yorushika-player-1.3.1-win-x64.zip.sha256`；latest 别名 `yorushika-player-windows-x64.zip` 对应 `yorushika-player-windows-x64.zip.sha256`（Linux 同理）。
+1. 在 [Releases](https://github.com/Yokaze-ye/yorushika-player/releases) 下载压缩包和对应的 `.sha256` 文件：版本化包如 `yorushika-player-1.3.2-win-x64.zip` 对应 `yorushika-player-1.3.2-win-x64.zip.sha256`；latest 别名 `yorushika-player-windows-x64.zip` 对应 `yorushika-player-windows-x64.zip.sha256`（Linux 同理）。
 2. 用 7-Zip 右键压缩包 → **CRC SHA** → **SHA-256**，复制算出的 64 位十六进制值。
 3. 与 `.sha256` 文件里的值逐字符对比（忽略大小写，不用比后面的文件名）。
 
@@ -132,7 +132,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 git clone https://github.com/Yokaze-ye/yorushika-player.git
 cd yorushika-player
 # 把下载的 zip 和对应的 .release.json 放到仓库根目录后执行
-node build/verify-release.mjs .\yorushika-player-1.3.1-win-x64.zip .\yorushika-player-1.3.1-win-x64.release.json --public-key .\resources\update-public.pem
+node build/verify-release.mjs .\yorushika-player-1.3.2-win-x64.zip .\yorushika-player-1.3.2-win-x64.release.json --public-key .\resources\update-public.pem
 ```
 
 - 脚本会用仓库内固定的 `resources/update-public.pem`（公钥指纹 `7dcc21b598c53946fdc766ea98f8a9ba1d05d3b406607b0bcd0e19932059b481`）核对大小、SHA-256 和 Ed25519 签名；通过时输出 `✅` 和「结论：这是作者（时雨丸子）签名的官方发布包。」；
@@ -155,11 +155,13 @@ tests/          CDP 驱动的自动化测试
 ## 第三方数据来源
 
 - 唱音表 `resources/sung-readings.json`（用于平假名学习模式的唱音修正）整理自 UtaTen（<https://utaten.com/>，运营方 IBG Media）的振假名歌词，仅保存字词与读音的对应关系，不包含歌词全文。本项目不主张对原始歌词或振假名的所有权，仅供个人学习使用；相关权利归 UtaTen 及其权利人所有，使用时应遵守 UtaTen 的服务条款。
-- 逐字歌词时间轴来自社区维护的 AMLL TTML DB（<https://github.com/amll-dev/amll-ttml-db>，按网易云曲目 ID 匹配，逐字时间轴部分为 CC0 社区贡献）、QQ 音乐的 QRC 公开曲库响应以及酷狗音乐的 KRC 公开歌词数据（按歌名/歌手/时长匹配，公开请求不携带账号或 Cookie）；网易云 YRC 可用时也会采用。多来源并行后按真实词级覆盖率选最优；QRC 协议与来源顺序参考了 [JPOP Corpus Tool](https://github.com/Yisoragoto/jpop-corpus-tool) 的公开文档，QRC 解码和解析为本项目独立实现。歌词文本与时间轴版权归原作者/权利人所有；没有完整逐字数据的歌曲或句子自动回退到逐行歌词，中文也沿用相同的回退规则。
+- 逐字歌词时间轴来自社区维护的 AMLL TTML DB（<https://github.com/amll-dev/amll-ttml-db>，按网易云曲目 ID 匹配，逐字时间轴部分为 CC0 社区贡献）、QQ 音乐的 QRC 公开曲库响应以及酷狗音乐的 KRC 公开歌词数据（按歌名/歌手/时长匹配，公开请求不携带账号或 Cookie）；网易云 YRC 可用时也会采用。多来源并行后按真实词级覆盖率选最优。QRC 解密模块改编自 [JPOP Corpus Tool](https://github.com/Yisoragoto/jpop-corpus-tool) 的 `rust/crates/jp-lyric-format/src/crypt.rs`（Copyright (C) 2026 Yisoragoto and JPOP Corpus contributors，GPL-3.0-or-later）；JPOP 的实现注明其 QRC 解密独立编写并参考了 [LDDC](https://github.com/chenmozhijin/LDDC)（GPL-3.0-only）。本项目按 GPL-3.0-only 分发，署名、版权与上游许可见 [NOTICE.md](NOTICE.md)。歌词文本与时间轴版权归原作者/权利人所有；没有完整逐字数据的歌曲或句子自动回退到逐行歌词，中文也沿用相同的回退规则。
 
-## CD 读取组件与许可
+## 许可证与第三方组件
 
-Windows 版 CD 自动模式在 MCI 不可用时使用的缓冲流回退（以及抓轨读取）依赖 `resources/yoru-cd-stream.exe`（GPL-3.0-or-later），它由 GNU libcdio 2.4.0（GPL-3.0-or-later，包含 Windows raw audio IOCTL 修改）和 GNU libiconv 1.19.1（LGPL-2.1-or-later）构建。完整源码、补丁与许可文本随包放在 `resources/cd-stream/`；这些是聚合分发的独立组件，主程序其余代码仍为 MIT。Linux 包不启用 CD 功能。
+本项目自有代码以 **GPL-3.0-only** 发布，完整许可文本见 [LICENSE](LICENSE)，项目版权、改编来源和第三方组件说明见 [NOTICE.md](NOTICE.md)；第三方组件保留各自原许可。对应版本源码在本仓库的版本标签中提供，GitHub Release 也提供自动生成的源码归档。
+
+Windows 版 CD 自动模式在 MCI 不可用时使用的缓冲流回退（以及抓轨读取）依赖 `resources/yoru-cd-stream.exe`。该 helper 是独立 GPL 程序，自身源码为 GPL-3.0-or-later，由 GNU libcdio 2.4.0（GPL-3.0-or-later，包含 Windows raw audio IOCTL 修改）和 GNU libiconv 1.19.1（LGPL-2.1-or-later）构建。GNU libcdio 与 libiconv 的对应源码、补丁、MSYS2 构建配方和许可文本随包放在 `resources/cd-stream/`。Linux 包不启用 CD 功能。
 
 ## 免责声明
 

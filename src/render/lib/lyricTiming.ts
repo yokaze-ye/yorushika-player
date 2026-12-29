@@ -1,6 +1,6 @@
 /**
  * 歌词时间轴适配（LYRIC TIMING）
- * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: GPL-3.0-only
  *
  * 歌词的原始时间戳来自录音室版本（LRC）。同一个「歌词时间戳」在本地文件、
  * B 站在线音源、CD/现场录音上的真实播放位置并不相同。这里用一层纯函数把

@@ -414,7 +414,7 @@ function aboutInfo(): Record<string, unknown> {
   return {
     product: 'Yorushika Player',
     author: '时雨丸子',
-    license: 'MIT',
+    license: 'GPL-3.0-only',
     version: MOBILE_VERSION,
     display: `v${MOBILE_VERSION} · Android`,
     buildDate: MOBILE_BUILD_DATE,

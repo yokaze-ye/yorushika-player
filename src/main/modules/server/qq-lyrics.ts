@@ -1,9 +1,17 @@
 /**
- * QQ 音乐 QRC 歌词协议辅助（MIT 独立实现）。
+ * QQ 音乐 QRC 歌词协议辅助。
+ *
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ * QRC 解密实现改编自 JPOP Corpus Tool 的
+ * rust/crates/jp-lyric-format/src/crypt.rs（GPL-3.0-or-later；
+ * Copyright (C) 2026 Yisoragoto and JPOP Corpus contributors）。
+ * JPOP 的实现参考 LDDC（chenmozhijin/LDDC，GPL-3.0-only）。
+ * 本项目按 GPL-3.0-only 分发；完整署名、版权与许可见仓库 NOTICE.md。
  *
  * QQ 的 QRC 响应是 hex 密文：用 DES 三明治解密后再 zlib 解压。它的 DES 按小端 32 位字排列，
- * 且 S2/S4 各有一个与标准 DES 不同的查表值；这里按公开协议常量实现，不依赖任何账号、
- * Cookie 或私有接口。协议参考：LDDC（chenmozhijin/LDDC）与 JPOP Corpus Tool 的公开说明。
+ * S2/S4 各有一个与标准 DES 不同的查表值；这里按协议常量实现，不依赖任何账号、
+ * Cookie 或私有接口。
  */
 import { inflateSync } from 'node:zlib';
 import { durationMatches, lyricTitleKey } from '../../../common/lyrics.ts';

@@ -212,7 +212,7 @@ const updateState = computed(() => {
           <span class="about-k">{{ t('about.buildId') }}</span>
           <span class="about-v mono">{{ about?.buildId || '—' }}</span>
           <span class="about-k">{{ t('about.license') }}</span>
-          <span class="about-v">{{ about?.license || 'MIT' }}</span>
+            <span class="about-v">{{ about?.license || 'GPL-3.0-only' }}</span>
         </div>
         <div class="about-note">{{ t('about.note') }}</div>
         <div v-if="!isMobile" class="about-actions">

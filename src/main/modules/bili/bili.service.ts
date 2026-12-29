@@ -1,6 +1,6 @@
 /**
  * B 站音源（在线试听）
- * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: MIT
+ * Copyright (c) 2026 时雨丸子 · SPDX-License-Identifier: GPL-3.0-only
  *
  * 设计原则：
  *  - 本地文件永远优先；只有本机没有这首歌、且用户打开「使用 B 站作为音源」时才会用到；
