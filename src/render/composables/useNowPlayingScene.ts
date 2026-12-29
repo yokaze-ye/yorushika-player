@@ -105,7 +105,6 @@ export function useNowPlayingScene() {
   function playSakuraEgg(egg: Egg & { kind: 'timed' }): void {
     clearTimers();
     const total = egg.duration || 8;
-    const dur = Math.max(2, Math.min(total, egg.at + total - (player.current || 0)));
     sceneOn.value = true;
     washSettle.value = false;
     washShow.value = true;
@@ -130,7 +129,7 @@ export function useNowPlayingScene() {
       petals.value = [];
       washShow.value = false;
       washSettle.value = false;
-    }, Math.max(lastFall, dur * 1000) + 400);
+    }, Math.max(lastFall, total * 1000) + 400);
   }
 
   function checkTimedEgg(t: number): void {

@@ -1,0 +1,19 @@
+{
+  "name": "yorushika-player-mobile",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Yorushika Player 路 Android锛圕apacitor + 鐜版湁 Vue 3 娓叉煋灞傦級",
+  "type": "module",
+  "scripts": {
+    "build": "node ../node_modules/vite/bin/vite.js build --config vite.config.mjs",
+    "cap:sync": "node node_modules/@capacitor/cli/bin/capacitor sync android",
+    "android:apk": "node node_modules/@capacitor/cli/bin/capacitor build android --debug"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.7.2",
+    "@capacitor/core": "8.7.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.7.2"
+  }
+}

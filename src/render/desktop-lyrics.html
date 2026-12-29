@@ -3,30 +3,85 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'"
     />
     <title>桌面歌词</title>
   </head>
   <body>
     <div id="dl" class="dl">
-      <div class="dl-controls">
-        <button id="dl-lock" class="dl-btn" type="button" title="锁定桌面歌词（锁定后鼠标穿透）" aria-label="锁定桌面歌词">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <rect x="5.5" y="10.5" width="13" height="9" rx="2" />
-            <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" />
-          </svg>
-        </button>
-        <button id="dl-close" class="dl-btn" type="button" title="隐藏桌面歌词" aria-label="隐藏桌面歌词">
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="m5.5 5.5 13 13M18.5 5.5l-13 13" />
-          </svg>
-        </button>
+      <div class="dl-head">
+        <div class="dl-song">
+          <span class="dl-mark" aria-hidden="true">♪</span>
+          <span id="dl-song-text" class="dl-song-text"></span>
+        </div>
+        <div class="dl-actions">
+          <button id="dl-prev" type="button" aria-label="上一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 5h2.2v14H6zM19 5v14L9.8 12z" /></svg>
+          </button>
+          <button id="dl-play" class="dl-play" type="button" aria-label="播放">
+            <svg class="dl-icon-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.2v13.6L19 12z" /></svg>
+            <svg class="dl-icon-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.4v14H7zM13.6 5H17v14h-3.4z" /></svg>
+          </button>
+          <button id="dl-next" type="button" aria-label="下一首">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 5h-2.2v14H18zM5 5v14l9.2-7z" /></svg>
+          </button>
+          <button id="dl-study" class="dl-study" type="button" aria-label="平假名标注" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6.6" y="9.2" width="6" height="9" rx="3" />
+              <path d="M4.8 13.4a4.8 4.8 0 0 0 9.6 0" />
+              <path d="M9.6 18.2V21M7.2 21h4.8" />
+              <path d="M18.4 3v4.4" />
+              <ellipse cx="17.3" cy="7.8" rx="1.1" ry="0.9" fill="currentColor" stroke="none" />
+              <path d="M18.4 3c1-.2 1.8.1 2.2.8" />
+            </svg>
+          </button>
+          <span class="dl-sep" aria-hidden="true"></span>
+          <button id="dl-lock" type="button" aria-label="锁定桌面歌词">
+            <svg class="dl-icon-unlocked" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6" y="10.5" width="12" height="9" rx="2" />
+              <path d="M8.7 10.5V7.8a3.3 3.3 0 0 1 6.6 0v1" />
+            </svg>
+            <svg class="dl-icon-locked" viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="6" y="10.5" width="12" height="9" rx="2" />
+              <path d="M8.7 10.5V7.8a3.3 3.3 0 0 1 6.6 0v2.7" />
+            </svg>
+          </button>
+          <button id="dl-close" class="dl-close" type="button" aria-label="隐藏桌面歌词">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6.5 6.5 11 11m0-11-11 11" /></svg>
+          </button>
+        </div>
       </div>
-      <div id="dl-current" class="dl-current"><span class="dl-placeholder">桌面歌词</span></div>
-      <div id="dl-tr" class="dl-tr"></div>
-      <div id="dl-next" class="dl-next"></div>
+
+      <div id="dl-panel" class="dl-tuning" role="group" aria-label="桌面歌词控制面板">
+        <button id="dl-mode" class="dl-mode" type="button">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 8h11m0 0-2.6-2.6M15 8l-2.6 2.6M20 16H9m0 0 2.6-2.6M9 16l2.6 2.6" />
+          </svg>
+          <span id="dl-mode-label">顺序播放</span>
+        </button>
+        <label class="dl-field">
+          <span id="dl-size-label" class="dl-field-label">字号</span>
+          <input id="dl-size" type="range" min="22" max="52" step="1" value="42" aria-label="歌词字号" />
+          <output id="dl-size-val" for="dl-size">42</output>
+        </label>
+        <label class="dl-field">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M4 9.5h3.2L11.5 6v12L7.2 14.5H4z" />
+            <path d="M15 9.2a4 4 0 0 1 0 5.6M17.6 6.6a7.6 7.6 0 0 1 0 10.8" />
+          </svg>
+          <input id="dl-volume" type="range" min="0" max="100" step="1" value="70" aria-label="音量" />
+          <output id="dl-volume-val" for="dl-volume">70%</output>
+        </label>
+      </div>
+
+      <div class="dl-body">
+        <div id="dl-current" class="dl-current"><span class="dl-placeholder">播放音乐后显示歌词</span></div>
+        <div id="dl-tr" class="dl-tr"></div>
+        <div id="dl-next-line" class="dl-next"></div>
+      </div>
     </div>
     <script type="module" src="./desktop-lyrics.ts"></script>
   </body>

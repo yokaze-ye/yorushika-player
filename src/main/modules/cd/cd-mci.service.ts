@@ -8,7 +8,9 @@
  *  - 轨道边界用 TOC 时长计算（不依赖驱动是否支持 length track）
  *  - MCI 的位置起点（有无 2 秒 lead-in）从 open 后的初始 position 自动推断
  *  - 结束判定有多个冗余条件（current track 变了 / position 到轨尾 / playing 后 stopped）
- *  - pause / resume / seek 失败时都有基于记录位置的兜底
+ *  - 暂停统一用「记录位置 + stop」：系统硬件 pause 在部分光驱上需要 0.4–1.1 秒，
+ *    而 stop 约几十毫秒；恢复时用 play from 从记录位置继续
+ *  - resume / seek 失败时都有基于记录位置的兜底
  *  - open/play 对慢起转或暂时忙的 USB 光驱做重试
  */
 import { Inject, Injectable, type OnModuleDestroy } from '@nestjs/common';
@@ -34,6 +36,7 @@ export interface CdMciStatus {
 }
 
 interface Waiter {
+  id: number;
   resolve: (v: Record<string, unknown>) => void;
   reject: (e: Error) => void;
   timer: NodeJS.Timeout;
@@ -44,6 +47,8 @@ export class CdMciService implements OnModuleDestroy {
   private child: ChildProcessWithoutNullStreams | null = null;
   private rl: Interface | null = null;
   private waiters: Waiter[] = [];
+  private nextRequestId = 0;
+  private controlQueue: Promise<void> = Promise.resolve();
   private opened = false;
   private currentTrack = 0;
   private startMs = 0;
@@ -93,14 +98,20 @@ export class CdMciService implements OnModuleDestroy {
     this.child = child;
     this.rl = readline.createInterface({ input: child.stdout });
     this.rl.on('line', (line) => {
-      const w = this.waiters.shift();
+      let parsed: Record<string, unknown>;
+      try {
+        parsed = JSON.parse(line) as Record<string, unknown>;
+      } catch (e) {
+        this.log.warn('CD MCI helper 输出无法解析：' + (e as Error).message);
+        return;
+      }
+      // 响应按请求 ID 匹配；超时后才到的旧响应直接丢弃，不能错配给下一个命令。
+      const id = Number(parsed.id);
+      const index = Number.isFinite(id) && id > 0 ? this.waiters.findIndex((w) => w.id === id) : 0;
+      const w = index >= 0 ? this.waiters.splice(index, 1)[0] : undefined;
       if (!w) return;
       clearTimeout(w.timer);
-      try {
-        w.resolve(JSON.parse(line) as Record<string, unknown>);
-      } catch (e) {
-        w.reject(new Error('bad mci helper output: ' + (e as Error).message));
-      }
+      w.resolve(parsed);
     });
     child.stderr.on('data', (chunk: Buffer) => {
       const s = String(chunk).trim();
@@ -138,15 +149,26 @@ export class CdMciService implements OnModuleDestroy {
   private async cmd(text: string, timeout = 15000): Promise<Record<string, unknown>> {
     await this.ensureChild();
     if (!this.child) throw new Error('mci helper not running');
+    const id = ++this.nextRequestId;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        const i = this.waiters.findIndex((w) => w.timer === timer);
+        const i = this.waiters.findIndex((w) => w.id === id);
         if (i >= 0) this.waiters.splice(i, 1);
         reject(new Error('mci helper timeout: ' + text.split(' ')[0]));
       }, timeout);
-      this.waiters.push({ resolve, reject, timer });
-      this.child!.stdin.write(text + '\n');
+      this.waiters.push({ id, resolve, reject, timer });
+      this.child!.stdin.write(`${id} ${text}\n`);
     });
+  }
+
+  /** play/pause/resume/seek/stop 串行执行，避免慢光驱上的旧命令和新切轨/停止互相穿插。 */
+  private serialize<T>(work: () => Promise<T>): Promise<T> {
+    const run = this.controlQueue.then(work, work);
+    this.controlQueue = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
   }
 
   private fail(error: string): CdMciStatus {
@@ -172,7 +194,7 @@ export class CdMciService implements OnModuleDestroy {
       const mode = String(r.mode || '');
       const rawPosNumber = Number(r.positionMs);
       const abs = Number.isFinite(rawPosNumber) ? rawPosNumber : 0;
-      this.lastAbsMs = abs;
+      if (!this.paused) this.lastAbsMs = abs;
       const viewAbs = this.paused && this.pausedPosAbs != null ? this.pausedPosAbs : abs;
       if (this.currentTrack && !this.paused && this.transition === 0) {
         const rawTrack = Number(r.currentTrack) || 0;
@@ -199,14 +221,18 @@ export class CdMciService implements OnModuleDestroy {
         track: this.currentTrack,
         positionMs: pos,
         durationMs: this.durationMs,
-        absolutePositionMs: abs,
+        absolutePositionMs: viewAbs,
       };
     } catch (e) {
       return this.fail((e as Error).message);
     }
   }
 
-  async playTrack(trackRaw: number): Promise<CdMciStatus> {
+  playTrack(trackRaw: number): Promise<CdMciStatus> {
+    return this.serialize(() => this.playTrackNow(trackRaw));
+  }
+
+  private async playTrackNow(trackRaw: number): Promise<CdMciStatus> {
     const track = Math.trunc(Number(trackRaw));
     if (!Number.isFinite(track) || track < 1) return this.fail('bad track');
     const st = await this.cd.status(true);
@@ -276,32 +302,30 @@ export class CdMciService implements OnModuleDestroy {
     }
   }
 
-  async pause(): Promise<CdMciStatus> {
+  pause(): Promise<CdMciStatus> {
+    return this.serialize(() => this.pauseNow());
+  }
+
+  private async pauseNow(): Promise<CdMciStatus> {
     if (!this.child || !this.currentTrack) return this.status();
-    if (this.paused) return this.status();
+    if (this.paused || this.ended) return this.status();
     this.transition++;
-    this.paused = true;
     try {
+      // 必须在停转前取位置：MCI 的 stop 不会保留播放进度。
       let prevAbs = this.lastAbsMs || this.startMs;
-      try {
-        const before = await this.cmd('status');
-        if (before.ok === true && typeof before.positionMs === 'number') prevAbs = before.positionMs;
-      } catch {
-        /* 用最后一次记录的位置 */
+      const before = await this.cmd('status');
+      if (before.ok === true && typeof before.positionMs === 'number') prevAbs = before.positionMs;
+      // 提前标记 paused，让轮询不要把暂停过程中的 stopped 误判成轨尾。
+      this.paused = true;
+      const r = await this.cmd('stop');
+      if (r.ok !== true) {
+        this.paused = false;
+        this.log.warn(`CD MCI 暂停失败，保持播放：err=${String(r.err ?? '')}`);
+        return await this.status();
       }
-      const r = await this.cmd('pause');
-      if (r.ok === true) {
-        this.pausedPosAbs = null;
-      } else {
-        // 有的 cdaudio 驱动没有真正的 pause：用 stop 记住位置，resume 时从位置继续播
-        this.log.warn(`CD MCI pause 不可用，改用 stop 记录位置：err=${String(r.err ?? '')}`);
-        try {
-          await this.cmd('stop');
-        } catch {
-          /* ignore */
-        }
-        this.pausedPosAbs = prevAbs;
-      }
+      this.pausedPosAbs = prevAbs;
+      this.lastAbsMs = prevAbs;
+      this.ended = false;
       return await this.status();
     } catch (e) {
       this.paused = false;
@@ -311,28 +335,33 @@ export class CdMciService implements OnModuleDestroy {
     }
   }
 
-  async resume(): Promise<CdMciStatus> {
+  resume(): Promise<CdMciStatus> {
+    return this.serialize(() => this.resumeNow());
+  }
+
+  private async resumeNow(): Promise<CdMciStatus> {
     if (!this.child || !this.currentTrack) return this.status();
     if (!this.paused) return this.status();
     this.transition++;
     try {
-      let r: Record<string, unknown>;
-      if (this.pausedPosAbs != null) {
-        r = await this.cmd(`play ${this.pausedPosAbs} ${this.endMs}`);
-      } else {
-        r = await this.cmd('resume');
-        if (r.ok !== true) {
-          const target = this.lastAbsMs || this.startMs;
-          this.log.warn(`CD MCI resume 不可用，改从 ${target}ms 继续：err=${String(r.err ?? '')}`);
-          r = await this.cmd(`play ${target} ${this.endMs}`);
-          this.pausedPosAbs = target;
-        }
+      // pause 统一走 stop，因此恢复时从记录的绝对位置重新起播。
+      // 停在极靠近轨尾的位置时往回留一点，避免 play from=to 直接失败。
+      let target = this.pausedPosAbs ?? this.lastAbsMs ?? this.startMs;
+      target = Math.max(this.startMs, Math.min(this.endMs - 120, target));
+      let r = await this.cmd(`play ${target} ${this.endMs}`);
+      if (r.ok !== true) {
+        // 个别光驱刚 stop 完需要一点时间才接受下一次 play。
+        await this.sleep(160);
+        r = await this.cmd(`play ${target} ${this.endMs}`);
       }
       if (r.ok === true) {
         this.paused = false;
         this.ended = false;
         this.sawPlaying = false;
         this.pausedPosAbs = null;
+        this.lastAbsMs = target;
+      } else {
+        this.log.warn(`CD MCI 恢复播放失败：err=${String(r.err ?? '')}`);
       }
       return await this.status();
     } catch (e) {
@@ -342,7 +371,11 @@ export class CdMciService implements OnModuleDestroy {
     }
   }
 
-  async seek(seconds: number): Promise<CdMciStatus> {
+  seek(seconds: number): Promise<CdMciStatus> {
+    return this.serialize(() => this.seekNow(seconds));
+  }
+
+  private async seekNow(seconds: number): Promise<CdMciStatus> {
     if (!this.child || !this.currentTrack) return this.status();
     const offset = Math.max(0, Math.min(Math.max(0, this.durationMs - 500), Math.round(Number(seconds) * 1000)));
     const target = this.startMs + (Number.isFinite(offset) ? offset : 0);
@@ -381,7 +414,11 @@ export class CdMciService implements OnModuleDestroy {
     }
   }
 
-  async stop(): Promise<CdMciStatus> {
+  stop(): Promise<CdMciStatus> {
+    return this.serialize(() => this.stopNow());
+  }
+
+  private async stopNow(): Promise<CdMciStatus> {
     this.transition++;
     try {
       if (this.child) {

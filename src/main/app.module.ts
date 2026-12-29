@@ -4,6 +4,7 @@ import { APP_PATHS, resolvePaths } from './core/paths';
 import { BiliService } from './modules/bili/bili.service';
 import { CdService } from './modules/cd/cd.service';
 import { CdMciService } from './modules/cd/cd-mci.service';
+import { CdStreamService } from './modules/cd/cd-stream.service';
 import { FuriganaService } from './modules/furigana/furigana.service';
 import { JsbService } from './modules/jsb/jsb.service';
 import { LibraryService } from './modules/library/library.service';
@@ -33,10 +34,11 @@ import { DesktopLyricsService } from './modules/desktop-lyrics/desktop-lyrics.se
     BiliService,
     CdService,
     CdMciService,
+    CdStreamService,
     ServerService,
     UpdateService,
     JsbService,
   ],
-  exports: [AppLogger, VersionService, LibraryService, PreferencesService, WindowService, DesktopLyricsService, FuriganaService, BiliService, CdService, CdMciService, ServerService, UpdateService, JsbService],
+  exports: [AppLogger, VersionService, LibraryService, PreferencesService, WindowService, DesktopLyricsService, FuriganaService, BiliService, CdService, CdMciService, CdStreamService, ServerService, UpdateService, JsbService],
 })
 export class AppModule {}

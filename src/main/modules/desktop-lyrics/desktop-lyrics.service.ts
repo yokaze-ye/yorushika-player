@@ -3,13 +3,16 @@ import { BrowserWindow, globalShortcut, screen } from 'electron';
 import path from 'node:path';
 import { AppLogger } from '../../core/logger.service';
 import {
+  sanitizeDesktopLyricsCommand,
+  sanitizeDesktopLyricsMove,
   sanitizeDesktopLyricsPayload,
   type DesktopLyricsPayload,
   type DesktopLyricsState,
 } from '../../../common/desktop-lyrics';
 import { WindowService } from '../window/window.service';
 
-const LOCK_SHORTCUT = 'CommandOrControl+Alt+L';
+/** 优先常用的 Ctrl+Alt+L；被其他程序占用时依次尝试备选，避免锁定后无法用快捷键解开。 */
+const LOCK_SHORTCUTS = ['CommandOrControl+Alt+L', 'CommandOrControl+Alt+Shift+L', 'CommandOrControl+Alt+Y'];
 
 /**
  * 桌面歌词：独立置顶无边框窗口，接收主渲染层推送的歌词/时间轴。
@@ -23,6 +26,7 @@ export class DesktopLyricsService implements OnModuleDestroy {
   private lastPayload: DesktopLyricsPayload | null = null;
   private mainCloseBound: BrowserWindow | null = null;
   private shortcutActive = false;
+  private activeShortcut: string | null = null;
 
   constructor(
     @Inject(AppLogger) private readonly log: AppLogger,
@@ -30,7 +34,10 @@ export class DesktopLyricsService implements OnModuleDestroy {
   ) {}
 
   state(): DesktopLyricsState {
-    return { visible: this.isVisible(), locked: this.isVisible() && this.locked };
+    const visible = this.isVisible();
+    const state: DesktopLyricsState = { visible, locked: visible && this.locked };
+    if (visible && this.activeShortcut) state.shortcut = this.shortcutLabel(this.activeShortcut);
+    return state;
   }
 
   isVisible(): boolean {
@@ -43,13 +50,12 @@ export class DesktopLyricsService implements OnModuleDestroy {
 
   setVisible(on: boolean): DesktopLyricsState {
     if (on) {
+      const wasVisible = this.isVisible();
       const win = this.ensureWindow();
       if (!win) return this.state();
-      this.locked = false;
-      try {
-        win.setIgnoreMouseEvents(false);
-      } catch {
-        /* 已销毁 */
+      if (!wasVisible) {
+        this.locked = false;
+        this.applyLock(win, false);
       }
       if (!win.isVisible()) win.showInactive();
       this.registerShortcut();
@@ -68,14 +74,25 @@ export class DesktopLyricsService implements OnModuleDestroy {
       return this.state();
     }
     this.locked = !!on;
+    this.applyLock(win, this.locked);
+    this.broadcastState();
+    return this.state();
+  }
+
+  /** 锁定 = 鼠标穿透 + 不抢焦点；解锁恢复可拖动、可点击的置顶小窗。 */
+  private applyLock(win: BrowserWindow, locked: boolean): void {
     try {
-      if (this.locked) win.setIgnoreMouseEvents(true, { forward: true });
-      else win.setIgnoreMouseEvents(false);
+      if (locked) {
+        win.setIgnoreMouseEvents(true, { forward: true });
+        win.setFocusable(false);
+        win.blur();
+      } else {
+        win.setIgnoreMouseEvents(false);
+        win.setFocusable(true);
+      }
     } catch (e) {
       this.log.warn('桌面歌词锁定切换失败：' + (e as Error).message);
     }
-    this.broadcastState();
-    return this.state();
   }
 
   update(raw: unknown): { ok: boolean } {
@@ -84,6 +101,34 @@ export class DesktopLyricsService implements OnModuleDestroy {
     this.lastPayload = payload;
     if (this.isVisible()) this.pushPayload(payload);
     return { ok: true };
+  }
+
+  /**
+   * 桌面歌词控制面板只负责把有限命令发给主窗口；真正的播放状态、队列和音量仍由主渲染层持有，
+   * 因此不会产生第二个播放器状态源。
+   */
+  command(raw: unknown): { ok: boolean } {
+    const command = sanitizeDesktopLyricsCommand(raw);
+    if (!command) return { ok: false };
+    const main = this.windows.getWindow();
+    if (!main || main.isDestroyed() || main.webContents.isDestroyed()) return { ok: false };
+    main.webContents.send('yoru:desktop-lyrics-command', command);
+    return { ok: true };
+  }
+
+  /** 顶层面板自定义拖动：不需要把整块窗口设为 Chromium 拖动区，鼠标事件仍然可用。 */
+  moveBy(raw: unknown): { ok: boolean } {
+    const move = sanitizeDesktopLyricsMove(raw);
+    if (!move || this.locked) return { ok: false };
+    const win = this.getWindow();
+    if (!win || !win.isVisible()) return { ok: false };
+    try {
+      const [x, y] = win.getPosition();
+      win.setPosition(x + move.dx, y + move.dy, false);
+      return { ok: true };
+    } catch {
+      return { ok: false };
+    }
   }
 
   destroy(): void {
@@ -110,11 +155,7 @@ export class DesktopLyricsService implements OnModuleDestroy {
     this.locked = false;
     const win = this.getWindow();
     if (win) {
-      try {
-        win.setIgnoreMouseEvents(false);
-      } catch {
-        /* ignore */
-      }
+      this.applyLock(win, false);
       win.hide();
     }
     this.broadcastState();
@@ -140,11 +181,12 @@ export class DesktopLyricsService implements OnModuleDestroy {
     }
     if (!base) return null;
 
-    const { workArea } = screen.getPrimaryDisplay();
-    const width = Math.min(980, Math.max(560, Math.round(workArea.width * 0.62)));
-    const height = 170;
+    const { workArea } = screen.getDisplayMatching(main.getBounds());
+    const width = Math.min(1000, Math.max(640, Math.round(workArea.width * 0.62)));
+    // 悬停时在歌词下方展开控制面板；面板平时透明隐藏，锁定后整个窗口鼠标穿透。
+    const height = 200;
     const x = Math.round(workArea.x + (workArea.width - width) / 2);
-    const y = Math.round(workArea.y + workArea.height - height - 54);
+    const y = Math.round(workArea.y + workArea.height - height - 44);
     const preload = path.join(__dirname, '..', 'preload', 'index.js');
 
     const win = new BrowserWindow({
@@ -206,22 +248,38 @@ export class DesktopLyricsService implements OnModuleDestroy {
 
   private registerShortcut(): void {
     if (this.shortcutActive) return;
-    try {
-      const ok = globalShortcut.register(LOCK_SHORTCUT, () => {
-        if (this.isVisible()) this.setLocked(!this.locked);
-      });
-      if (ok) this.shortcutActive = true;
-      else this.log.warn(`桌面歌词解锁快捷键注册失败（可能被占用）：${LOCK_SHORTCUT}`);
-    } catch (e) {
-      this.log.warn(`桌面歌词解锁快捷键注册异常：${(e as Error).message}`);
+    for (const shortcut of LOCK_SHORTCUTS) {
+      try {
+        const ok = globalShortcut.register(shortcut, () => {
+          if (this.isVisible()) this.setLocked(!this.locked);
+        });
+        if (!ok) continue;
+        this.shortcutActive = true;
+        this.activeShortcut = shortcut;
+        this.log.info(`桌面歌词锁定快捷键：${this.shortcutLabel(shortcut)}`);
+        return;
+      } catch (e) {
+        this.log.warn(`桌面歌词解锁快捷键注册异常：${(e as Error).message}`);
+      }
     }
+    this.log.warn(`桌面歌词解锁快捷键注册失败（可能被占用）：${LOCK_SHORTCUTS.join(' / ')}`);
+  }
+
+  private shortcutLabel(accelerator: string): string {
+    return accelerator.replace('CommandOrControl', process.platform === 'darwin' ? 'Cmd' : 'Ctrl');
   }
 
   private unregisterShortcut(): void {
-    if (!this.shortcutActive) return;
+    if (!this.shortcutActive) {
+      this.activeShortcut = null;
+      return;
+    }
     this.shortcutActive = false;
+    const shortcut = this.activeShortcut;
+    this.activeShortcut = null;
+    if (!shortcut) return;
     try {
-      globalShortcut.unregister(LOCK_SHORTCUT);
+      globalShortcut.unregister(shortcut);
     } catch {
       /* 忽略退出清理异常 */
     }

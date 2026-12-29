@@ -1,4 +1,4 @@
-Yorushika Player 1.2.1 — Windows + Linux bundle
+Yorushika Player 1.3.1 — Windows + Linux bundle
 =================================================
 
 This is a normal ZIP containing TWO complete builds. It is NOT a single
@@ -26,7 +26,7 @@ Data directories
 Windows: %LOCALAPPDATA%\YorushikaPlayer\data
 Linux:   $XDG_DATA_HOME/YorushikaPlayer/data (or ~/.local/share/YorushikaPlayer/data)
 
-Both folders come from the same 1.2.1 source tree; the build fingerprint is in
+Both folders come from the same 1.3.1 source tree; the build fingerprint is in
 resources/resources/version.json in each folder.
 
 Verification and credits
@@ -39,3 +39,10 @@ from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics.
 The file stores word-reading pairs only, not full lyrics. This project claims
 no ownership of the original lyrics or readings; for personal study only;
 please respect UtaTen's terms.
+Word-level lyric timings may come from AMLL TTML DB
+(https://github.com/amll-dev/amll-ttml-db) and from Kugou Music's public KRC
+lyric data; lyric texts and timings belong to their respective rights holders.
+Windows CD auto mode uses yoru-cd-stream.exe (GPL-3.0-or-later) for its
+buffered-stream fallback, built from patched GNU libcdio 2.4.0 and GNU
+libiconv 1.19.1; source, patches and license texts are under
+resources/cd-stream/ in the Windows folder.

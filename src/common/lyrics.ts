@@ -14,6 +14,151 @@ export interface LyricLineData {
   words?: LyricWord[];
 }
 
+export interface RubySegment {
+  s: string;
+  r?: string;
+}
+
+/**
+ * 返回可用于逐字绘制的词时间轴。
+ *
+ * 只看已经给出的真实起止时间：词必须完整覆盖行文本、时间合法且不倒退、不重叠，
+ * 不越过下一行（以及已知的音频结尾）。任何一项不满足就返回 null，由调用方回退到
+ * 整行高亮——缺失的时间不补造，避免同一段歌词在慢歌里跟不上、快歌里提前亮完。
+ */
+export function validKaraokeWords(
+  line: Pick<LyricLineData, 't' | 'text' | 'words'>,
+  nextStart?: number,
+  audioEnd?: number,
+): LyricWord[] | null {
+  const words = line.words;
+  const text = typeof line.text === 'string' ? line.text : '';
+  if (!words?.length || !text.trim()) return null;
+  const lineStart = Number.isFinite(line.t) ? line.t : 0;
+  let upper = Number.POSITIVE_INFINITY;
+  if (Number.isFinite(nextStart) && (nextStart as number) > lineStart) upper = Math.min(upper, nextStart as number);
+  if (Number.isFinite(audioEnd) && (audioEnd as number) > lineStart) upper = Math.min(upper, audioEnd as number);
+  let previousEnd = Number.NEGATIVE_INFINITY;
+  let joined = '';
+  for (const word of words) {
+    if (!word || typeof word.text !== 'string' || !word.text) return null;
+    if (!Number.isFinite(word.t) || !Number.isFinite(word.e) || word.e <= word.t) return null;
+    if (word.t < lineStart - 0.005 || word.t < previousEnd - 0.005) return null;
+    if (word.e > upper + 0.005) return null;
+    previousEnd = word.e;
+    joined += word.text;
+  }
+  const flatten = (value: string): string => value.replace(/\s+/g, ' ').trim();
+  if (flatten(joined) !== flatten(text)) return null;
+  return words;
+}
+
+/** 把一个翻译字符分到的时长权重：空格、标点只占很小一段，实字均分。 */
+function translationGraphemeWeight(grapheme: string): number {
+  return /^[\s\p{P}\p{S}]$/u.test(grapheme) ? 0.25 : 1;
+}
+
+/**
+ * 从日语原句已有的逐字时间轴派生中文（或其他翻译）的逐字高亮时间。
+ *
+ * 翻译不另取/另造独立时间源，也不把中日文字按顺序强行一一对应（语法顺序不同）；
+ * 只沿用原句 words 的起止时刻：把原句每个词的“有效演唱时长”拼成时间轴，
+ * 再按翻译的字符数和标点权重分配。原词之间的停顿不会被算作演唱时间，
+ * 位于停顿边界的字符也不会被提前点亮。任一句没有完整日语时间轴时返回 null，
+ * 调用方仍按整行显示翻译。
+ */
+export function translationKaraokeWords(
+  line: Pick<LyricLineData, 't' | 'text' | 'tr' | 'words'>,
+  nextStart?: number,
+  audioEnd?: number,
+): LyricWord[] | null {
+  const source = validKaraokeWords(line, nextStart, audioEnd);
+  const translation = typeof line.tr === 'string' ? line.tr : '';
+  if (!source || !translation.trim()) return null;
+  const graphemes = Array.from(translation);
+  if (!graphemes.length) return null;
+
+  const weights = graphemes.map(translationGraphemeWeight);
+  const totalWeight = weights.reduce((sum, weight) => sum + weight, 0);
+  const active = source.map((word) => ({ t: word.t, e: word.e, d: word.e - word.t }));
+  const totalActive = active.reduce((sum, word) => sum + word.d, 0);
+  if (!(totalWeight > 0) || !(totalActive > 0)) return null;
+
+  // 有效演唱时间 → 实际歌曲时间。起点遇到词边界时取下一词的开头，
+  // 终点遇到边界时取上一词的结尾，因此原句词间的停顿不会被翻译填满。
+  const activeToWall = (offset: number, isEnd: boolean): number => {
+    let passed = 0;
+    for (let i = 0; i < active.length; i++) {
+      const word = active[i];
+      const end = passed + word.d;
+      const inside = isEnd ? offset <= end + 1e-9 : offset < end - 1e-9;
+      if (inside) return word.t + Math.max(0, Math.min(word.d, offset - passed));
+      if (!isEnd && Math.abs(offset - end) <= 1e-9) {
+        return active[i + 1]?.t ?? word.e;
+      }
+      passed = end;
+    }
+    return source[source.length - 1].e;
+  };
+
+  const words: LyricWord[] = [];
+  let consumed = 0;
+  for (let i = 0; i < graphemes.length; i++) {
+    const start = (totalActive * consumed) / totalWeight;
+    consumed += weights[i];
+    const end = (totalActive * consumed) / totalWeight;
+    const t = activeToWall(start, false);
+    const e = activeToWall(end, true);
+    if (!(e > t)) return null;
+    words.push({ t, e, text: graphemes[i] });
+  }
+  return words;
+}
+
+/**
+ * 把一句的平假名注音分段映射到同一句已经校验过的逐字时间。
+ * 每个源词内部的字均分该词时长；返回的每个分段沿用同样的起止时间，避免开注音后歌词不再逐字。
+ * 注音正文与源词正文必须一致，否则返回 null，由调用方保留静态注音回退。
+ */
+export function furiganaKaraokeWords(
+  line: Pick<LyricLineData, 't' | 'text' | 'words'>,
+  segments: readonly RubySegment[],
+  nextStart?: number,
+  audioEnd?: number,
+): LyricWord[] | null {
+  const source = validKaraokeWords(line, nextStart, audioEnd);
+  const visible = segments.filter((seg) => seg && typeof seg.s === 'string' && seg.s);
+  const joined = visible.map((seg) => seg.s).join('');
+  if (!source || !joined) return null;
+  const chars: Array<{ ch: string; t: number; e: number }> = [];
+  for (const word of source) {
+    const parts = Array.from(word.text);
+    const span = (word.e - word.t) / Math.max(1, parts.length);
+    for (let i = 0; i < parts.length; i++) {
+      chars.push({ ch: parts[i], t: word.t + span * i, e: word.t + span * (i + 1) });
+    }
+  }
+  const trimmedSegs = joined.trim();
+  if (!trimmedSegs) return null;
+  let from = 0;
+  let to = chars.length;
+  while (from < to && /^\s$/u.test(chars[from].ch)) from++;
+  while (to > from && /^\s$/u.test(chars[to - 1].ch)) to--;
+  const timed = chars.slice(from, to);
+  if (timed.map((c) => c.ch).join('') !== trimmedSegs) return null;
+  const words: LyricWord[] = [];
+  let pos = 0;
+  for (const seg of visible) {
+    const len = Array.from(seg.s).length;
+    const first = timed[pos];
+    const last = timed[pos + len - 1];
+    if (!first || !last) return null;
+    words.push({ t: first.t, e: last.e > first.t ? last.e : first.e, text: seg.s });
+    pos += len;
+  }
+  return pos === timed.length ? words : null;
+}
+
 export function normKey(value: string): string {
   return String(value).normalize('NFKC').toLowerCase().replace(/[\s\u3000]/g, '');
 }
@@ -39,7 +184,7 @@ export function isInstrumentalNotice(lines: Array<{ text: string }>): boolean {
 }
 
 export function isCredit(text: string): boolean {
-  return /^(作词|作曲|编曲|制作人|混音|母带|录音|和声|吉他|贝斯|鼓|弦乐|Lyricist|Composer|Arranger|Producer|Mixed|Mastered)\s*[:：]/i.test(
+  return /^(作词|作曲|作詞|詞|词|曲|编曲|編曲|制作人|混音|母带|录音|和声|吉他|贝斯|鼓|弦乐|Lyricist|Composer|Arranger|Producer|Mixed|Mastered)\s*[:：]/i.test(
     text,
   );
 }
@@ -52,27 +197,29 @@ function lineSeconds(min: string, sec: string): number {
   return parseInt(min, 10) * 60 + parseFloat(sec);
 }
 
-/** 清理逐字时间轴：保证每个词有合法的结束时间。 */
-function fixWordEnds(line: LyricLineData, nextLineT?: number, fallbackEnd?: number): void {
+/** 清理逐字时间轴：缺结尾时最多借下一个词或下一行的起点，不凭空补一个时长。 */
+function fixWordEnds(line: LyricLineData, nextLineT?: number): void {
   if (!line.words?.length) return;
   for (let i = 0; i < line.words.length; i++) {
     const w = line.words[i];
-    const next = line.words[i + 1]?.t ?? nextLineT ?? fallbackEnd ?? w.t + 0.5;
-    if (!(w.e > w.t)) w.e = next > w.t ? next : w.t + 0.5;
+    if (w.e > w.t) continue;
+    const next = line.words[i + 1]?.t ?? nextLineT;
+    if (typeof next === 'number' && Number.isFinite(next) && next > w.t) w.e = next;
   }
 }
 
-function finalize(lines: LyricLineData[], endFallback: (line: LyricLineData) => number): LyricLineData[] {
+function finalize(lines: LyricLineData[]): LyricLineData[] {
   lines.sort((a, b) => a.t - b.t);
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!line.words?.length) continue;
     const nextT = lines[i + 1]?.t;
-    const fallback = endFallback(line);
-    fixWordEnds(line, nextT, fallback);
+    fixWordEnds(line, nextT);
     // 若下一行与当前行之间仍有词未结束，允许词尾落在下一行起点；但清掉不合法时间。
+    const before = line.words.length;
     line.words = line.words.filter((w) => w.text && Number.isFinite(w.t) && Number.isFinite(w.e) && w.e > w.t);
-    if (!line.words.length) delete line.words;
+    // 一个词的时间不完整时整行退回逐行高亮，绝不留下半截逐字时间轴。
+    if (!line.words.length || line.words.length !== before) delete line.words;
   }
   return lines;
 }
@@ -126,7 +273,7 @@ export function parseLrc(lrc: string): LyricLineData[] {
       out.push({ t: lineSeconds(m[1], m[2]), text });
     }
   }
-  return finalize(out, (line) => line.t + 0.5);
+  return finalize(out);
 }
 
 /**
@@ -179,7 +326,132 @@ export function parseYrc(text: string): LyricLineData[] {
     if (clean.length) item.words = clean;
     out.push(item);
   }
-  return finalize(out, (line) => line.t + 0.5);
+  return finalize(out);
+}
+
+/**
+ * 解析酷狗 KRC 文本（调用方先完成 krc1 解包与解压）：
+ *   [行开始毫秒,行时长毫秒]<词偏移毫秒,词时长毫秒,0>词...
+ * 词时间是相对行首的偏移；没有合法词时间的行按普通行保留。
+ */
+export function parseKrc(text: string): LyricLineData[] {
+  const out: LyricLineData[] = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.replace(/^\uFEFF/, '').trim();
+    if (!line) continue;
+    const head = /^\[\s*(\d+)\s*,\s*(\d+)\s*\]\s*([\s\S]*)$/.exec(line);
+    if (!head) continue;
+    const lineStart = Number(head[1]) / 1000;
+    const content = head[3];
+    const words: LyricWord[] = [];
+    const re = /<\s*(\d+)\s*,\s*(\d+)\s*(?:,\s*\d+\s*)?>([^<]*)/g;
+    let m: RegExpExecArray | null;
+    let cursor = 0;
+    while ((m = re.exec(content))) {
+      if (m.index > cursor) {
+        const extra = content.slice(cursor, m.index);
+        if (extra) {
+          if (words.length) words[words.length - 1].text += extra;
+          else if (extra.trim()) words.push({ t: lineStart, e: 0, text: extra });
+        }
+      }
+      const start = lineStart + Number(m[1]) / 1000;
+      const duration = Number(m[2]) / 1000;
+      if (m[3]) words.push({ t: start, e: duration > 0 ? start + duration : 0, text: m[3] });
+      cursor = re.lastIndex;
+    }
+    if (cursor < content.length) {
+      const extra = content.slice(cursor);
+      if (extra) {
+        if (words.length) words[words.length - 1].text += extra;
+        else if (extra.trim()) words.push({ t: lineStart, e: 0, text: extra });
+      }
+    }
+    if (words.length) {
+      words[0].text = words[0].text.replace(/^\s+/, '');
+      words[words.length - 1].text = words[words.length - 1].text.replace(/\s+$/, '');
+    }
+    const plain = words.length ? words.map((w) => w.text).join('') : content.replace(/<[^>]*>/g, '');
+    const textLine = plain.trim();
+    if (!textLine || isCredit(textLine) || isOnlyDecor(textLine)) continue;
+    const item: LyricLineData = { t: lineStart || words[0]?.t || 0, text: textLine };
+    const clean = words.filter((w) => w.text);
+    if (clean.length) item.words = clean;
+    out.push(item);
+  }
+  return finalize(out);
+}
+
+/** 解出 QQ QRC 的正文：在线响应是带 LyricContent 属性的 XML，本地嵌入时可能是裸正文。 */
+function qrcContent(text: string): string {
+  let value = String(text ?? '').replace(/^\uFEFF/, '').trim();
+  if (!value.startsWith('<')) return value;
+  const key = 'LyricContent="';
+  const at = value.indexOf(key);
+  if (at < 0) return '';
+  const start = at + key.length;
+  const endings = [value.indexOf('"/>', start), value.indexOf('" />', start)].filter((i) => i >= 0);
+  if (!endings.length) return '';
+  value = value.slice(start, Math.min(...endings));
+  return decodeXmlEntities(value);
+}
+
+/**
+ * 解析 QQ 音乐 QRC：
+ *   [行开始毫秒,行时长毫秒]词(词开始毫秒,词时长毫秒)词(...)
+ * 行内时间是绝对毫秒，原格式为后缀；没有有效时长的段落并入相邻的词，不单独编造时间。
+ */
+export function parseQrc(text: string): LyricLineData[] {
+  const content = qrcContent(text);
+  if (!content.trim()) return [];
+  const headers = [...content.matchAll(/\[(\d+)\s*,\s*(\d+)\]/g)];
+  if (!headers.length) return [];
+  const out: LyricLineData[] = [];
+  for (let i = 0; i < headers.length; i++) {
+    const header = headers[i];
+    const start = Number(header[1]) / 1000;
+    if (!Number.isFinite(start) || start < 0) continue;
+    const from = (header.index ?? 0) + header[0].length;
+    const to = headers[i + 1]?.index ?? content.length;
+    let body = content.slice(from, to);
+    // 裸 QRC 会夹带 [kana:…]、[offset:…] 这类头部信息，不属于歌词正文。
+    body = body.replace(/\[[^\[\]]*:[^\[\]]*\]/g, '');
+    const words: LyricWord[] = [];
+    let pending = '';
+    let cursor = 0;
+    const marker = /\((\d+)\s*,\s*(\d+)(?:\s*,\s*[^)]*)?\)/g;
+    let m: RegExpExecArray | null;
+    while ((m = marker.exec(body))) {
+      const chunk = body.slice(cursor, m.index);
+      const wordStart = Number(m[1]) / 1000;
+      const duration = Number(m[2]) / 1000;
+      cursor = marker.lastIndex;
+      if (Number.isFinite(wordStart) && duration > 0) {
+        const combined = pending + chunk;
+        if (!combined.trim()) {
+          pending = combined;
+          continue;
+        }
+        words.push({ t: wordStart, e: wordStart + duration, text: combined });
+        pending = '';
+      } else {
+        pending += chunk;
+      }
+    }
+    const tail = pending + body.slice(cursor);
+    if (tail) {
+      if (words.length) words[words.length - 1].text += tail;
+      else pending = tail;
+    }
+    const plain = body.replace(/\(\d+\s*,\s*\d+(?:\s*,\s*[^)]*)?\)/g, '').trim();
+    const textLine = (words.length ? words.map((w) => w.text).join('') : pending || plain).trim();
+    if (!textLine || isCredit(textLine) || isOnlyDecor(textLine)) continue;
+    const item: LyricLineData = { t: start, text: textLine };
+    const clean = words.filter((w) => w.text && w.e > w.t);
+    if (clean.length) item.words = clean;
+    out.push(item);
+  }
+  return finalize(out);
 }
 
 function decodeXmlEntities(value: string): string {
@@ -318,5 +590,5 @@ export function parseTtml(text: string): LyricLineData[] {
     if (words.length) item.words = words;
     out.push(item);
   }
-  return finalize(out, (line) => line.t + 0.5);
+  return finalize(out);
 }

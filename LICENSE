@@ -29,5 +29,9 @@ Third-party components keep their own licenses:
 - NestJS (MIT)
 - kuromoji 日语词典 (Apache License 2.0)
 - 唱音表由 UtaTen 的振假名歌词整理而成（仅用于个人学习，不含歌词全文）
+- CD 缓冲流式读取组件 `resources/yoru-cd-stream.exe`（Windows）：
+  GPL-3.0-or-later；其源码、修改补丁与完整许可文本见 `resources/cd-stream/`。
+  它使用经修改的 GNU libcdio 2.4.0（GPL-3.0-or-later）和 GNU libiconv 1.19.1
+  （LGPL-2.1-or-later）。这些是随主程序聚合分发的独立第三方组件，主程序其余代码仍为 MIT。
 - 所有歌曲、封面、MV、LIVE 视频的版权归原作者及相关权利方所有；
   本项目为粉丝作品，不包含任何受版权保护的音频/视频文件。

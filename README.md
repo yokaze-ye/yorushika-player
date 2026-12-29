@@ -43,6 +43,8 @@
 
 > **首次运行被 Windows 提示“未知发布者”怎么办？** 可执行文件尚未做 Authenticode 签名，SmartScreen 可能提示“Windows 已保护你的电脑”。点「更多信息」→「仍要运行」即可；建议双击包内的 `启动播放器（首次使用请双击）.cmd`（首次会自动清除下载标记）。请只从本仓库 Releases 下载，并按下文「官方发布包校验」核对哈希或签名，不要运行来源不明的副本。
 
+> **Android 版（开发中）**：源码与构建说明见 [mobile/README.md](mobile/README.md)。第一版（0.1.0）只覆盖本地曲库导入/前台播放/歌词/唱音学习等核心功能的调试包，暂不含 B 站在线音源、账号登录与 CD，尚未发布正式安装包。
+
 ## 画面
 
 <p align="center">
@@ -58,13 +60,13 @@
 
 - 本地曲库：选择文件夹/拖入文件自动匹配曲目，重复文件自动去重
 - 播放：顺序/循环/随机、手动队列、拖拽排序、淡入淡出切歌
-- 歌词：在线抓取 + 本地缓存、逐句/逐字（逐词）高亮、翻译、学习模式（汉字平假名、唱音修正）
-- 桌面歌词：置顶悬浮歌词窗，支持逐字高亮、拖动与锁定；锁定后鼠标穿透，按 `Ctrl+Alt+L` 或回到「设置 → 桌面歌词」解锁
+- 歌词：在线抓取 + 本地缓存、逐句/逐字（逐词）高亮、当前播放句始终保持在歌词区中央、中文翻译逐字高亮、学习模式（汉字平假名、唱音修正）；逐字时钟直接跟随 `audio.currentTime`，不等待 `timeupdate` 回写，桌面歌词也用发送瞬间的实时播放位置；中文的逐字时间只从同一句日语已验证的 `words` 派生（同一时间来源，不按语序强行对应）；逐字时间轴并行尝试网易云 YRC、AMLL TTML、QQ 音乐 QRC、酷狗 KRC，按真实词级覆盖率选最优，缺失或不完整时原句与中文一起回退逐句显示，不估算、不补造时间。QQ 提供与 QRC 分行对齐的逐行译文时直接保留原始分行和各自中文；没有对齐译文时才按网易云整句合并/回退；学习模式在平假名 ruby 下继续逐字填色
+- 桌面歌词：唱片页底部「词」按钮累计点击——第 1 次打开、第 2 次锁定、第 3 次关闭，没有快速连点超时；未锁定时平时透明，只显示逐字歌词、中文翻译和下一句，鼠标移入展开参考图风格的深色玻璃顶部控制条（歌名、上一首/播放暂停/下一首、平假名标注、锁定、关闭）和字号/播放顺序/音量细调行，保留原版的衬线字体与逐字渐变。新用户的字号初始值为 **42**，可在 22–52 之间调节并记住自己的选择。顶部控制条未锁定时显示开锁图标，锁定前有开锁→闭锁动效；锁定后唱片页「词」按钮右下角出现锁形徽标，鼠标穿透且控制条无法调出，只保留固定歌词模块；鼠标离开或窗口失焦会收起面板。唱片页开启学习模式时桌面歌词同步显示平假名 ruby（仍保留逐字填色），桌面端也可用同款麦克风音符图标按钮切换。按全局快捷键（优先 `Ctrl+Alt+L`，被占用时自动换备选）解锁，也可以从主播放页「词」按钮关闭后重新打开来清除锁定；设置页不再放桌面歌词开关或锁定按钮，所有入口都在主播放页「词」按钮和桌面控制条上
 - LIVE：5 场演唱会、逐段时间码，点击直接空降到 B 站整场视频对应时间
 - MV：内嵌 B 站播放器，可在浏览器打开
 - 彩蛋：藍二乗墨迹、春泥棒樱花；标题栏随主题与彩蛋无缝变色
 - **B 站音源（可选）**：本机没有的歌，可用 B 站视频的音轨来听（有损；默认关闭，可在设置里开启并登录 B 站）
-- **CD / 光驱**：检测音频 CD、按轨道时长识别专辑（自动填曲名与歌词），通过 Windows MCI 直接播放（无需先抓轨），播放页使用普通银白 CD 光盘造型（其他模式仍为黑胶）；CD 页可手动切换「MCI 直接播放 / 抓轨 WAV」并一键打开 WAV 文件夹（需要 Windows 光驱）
+- **CD / 光驱**：检测音频 CD、按轨道时长识别专辑（自动填曲名与歌词）；Windows 版的「自动（推荐）」优先用 MCI 直接播放，MCI 不可用时自动改用 libcdio 缓冲流，仍不可用再回退抓轨 WAV；暂停时立刻记录当前位置并停转，恢复时从该位置继续，避免硬件 pause 的延迟和暂停点偏移；也可以只播「抓轨 WAV」。播放页使用普通银白 CD 光盘造型，并可一键打开 WAV 文件夹（需要 Windows 光驱）
 - 隐私：无遥测；联网仅用于歌词、LIVE/MV、本地服务、更新检查（GitHub Release，失败静默，可在设置里关闭启动自动检查），以及开启 B 站音源后的音轨获取
 - 全局媒体键：播放/暂停、上一首、下一首、停止（不抢占系统音量键；停止会暂停并回到开头）
 
@@ -74,12 +76,12 @@
 pnpm install
 pnpm run dev                  # 构建主进程，启动 Vite 热更新和 Electron 开发窗口
 pnpm run typecheck            # 主进程 + 渲染层严格类型检查
-pnpm run test:unit            # 18 组单测
+pnpm run test:unit            # 27 组单测
 pnpm run test:release         # 发布校验、latest 别名与密钥备份工具单测
 pnpm run build:test           # E2E 专用的测试构建（保留验收钩子）
-pnpm run test:offline         # 33 项不依赖外网的界面回归
+pnpm run test:offline         # 36 项不依赖外网的界面回归
 pnpm run test:online          # 12 项 B 站 / 更新检查联网回归
-pnpm run test:linux           # WSL2/Linux 上的 1.2.1 生产包冒烟测试
+pnpm run test:linux           # WSL2/Linux 上的 1.3.1 生产包冒烟测试
 pnpm run build                # 生产构建，自动确认调试钩子已移除
 pnpm run pack:zip             # 打包 Windows x64 压缩包
 pnpm run verify:release       # 发布门禁：固定公钥验签、update.json 与包哈希
@@ -97,7 +99,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 - 旁边的箭头可打开应用内 B 站登录窗口；登录态保存在本机，LIVE/MV 内嵌页与音源共用同一个账号。
 - 启动阶段不会请求 B 站账号或匿名指纹接口；只有打开设置查看账号、主动使用在线音源或播放 LIVE/MV 内嵌内容时才会访问 B 站。默认在启动约 1.5 秒后静默向 GitHub 检查更新（只读签名清单、不下载安装包，可在设置 → 关于关闭自动检查），失败不会影响软件使用。
 - 在线音源缓存在 `%LOCALAPPDATA%\YorushikaPlayer\data\bili-audio`，可在设置里查看占用并清空。
-- 界面语言、B 站音源开关/模式、CD 播放引擎等偏好保存在 `%LOCALAPPDATA%\YorushikaPlayer\data\prefs.json`，重启后仍生效。
+- 界面语言、B 站音源开关/模式、CD 播放方式、桌面歌词字号等偏好保存在 `%LOCALAPPDATA%\YorushikaPlayer\data\prefs.json`，重启后仍生效。
 - 音量、播放模式、队列、上次曲目与进度保存在版本化的 `data/state.json`，启动时会恢复（上次曲目不自动播放）。
 - 本地文件永远优先；音频版权归原作者/UP 所有，仅供个人试听，请支持正版。
 
@@ -107,7 +109,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 
 ### 普通用户：核对 SHA-256（推荐）
 
-1. 在 [Releases](https://github.com/Yokaze-ye/yorushika-player/releases) 下载压缩包和对应的 `.sha256` 文件：版本化包如 `yorushika-player-1.2.1-win-x64.zip` 对应 `yorushika-player-1.2.1-win-x64.zip.sha256`；latest 别名 `yorushika-player-windows-x64.zip` 对应 `yorushika-player-windows-x64.zip.sha256`（Linux 同理）。
+1. 在 [Releases](https://github.com/Yokaze-ye/yorushika-player/releases) 下载压缩包和对应的 `.sha256` 文件：版本化包如 `yorushika-player-1.3.1-win-x64.zip` 对应 `yorushika-player-1.3.1-win-x64.zip.sha256`；latest 别名 `yorushika-player-windows-x64.zip` 对应 `yorushika-player-windows-x64.zip.sha256`（Linux 同理）。
 2. 用 7-Zip 右键压缩包 → **CRC SHA** → **SHA-256**，复制算出的 64 位十六进制值。
 3. 与 `.sha256` 文件里的值逐字符对比（忽略大小写，不用比后面的文件名）。
 
@@ -130,7 +132,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 git clone https://github.com/Yokaze-ye/yorushika-player.git
 cd yorushika-player
 # 把下载的 zip 和对应的 .release.json 放到仓库根目录后执行
-node build/verify-release.mjs .\yorushika-player-1.2.1-win-x64.zip .\yorushika-player-1.2.1-win-x64.release.json --public-key .\resources\update-public.pem
+node build/verify-release.mjs .\yorushika-player-1.3.1-win-x64.zip .\yorushika-player-1.3.1-win-x64.release.json --public-key .\resources\update-public.pem
 ```
 
 - 脚本会用仓库内固定的 `resources/update-public.pem`（公钥指纹 `7dcc21b598c53946fdc766ea98f8a9ba1d05d3b406607b0bcd0e19932059b481`）核对大小、SHA-256 和 Ed25519 签名；通过时输出 `✅` 和「结论：这是作者（时雨丸子）签名的官方发布包。」；
@@ -153,7 +155,11 @@ tests/          CDP 驱动的自动化测试
 ## 第三方数据来源
 
 - 唱音表 `resources/sung-readings.json`（用于平假名学习模式的唱音修正）整理自 UtaTen（<https://utaten.com/>，运营方 IBG Media）的振假名歌词，仅保存字词与读音的对应关系，不包含歌词全文。本项目不主张对原始歌词或振假名的所有权，仅供个人学习使用；相关权利归 UtaTen 及其权利人所有，使用时应遵守 UtaTen 的服务条款。
-- 逐字歌词时间轴来自社区维护的 AMLL TTML DB（<https://github.com/amll-dev/amll-ttml-db>，按网易云曲目 ID 匹配，逐字时间轴部分为 CC0 社区贡献，歌词文本版权归原作者/权利人所有）；没有逐字数据的歌曲自动回退到网易云逐行歌词。
+- 逐字歌词时间轴来自社区维护的 AMLL TTML DB（<https://github.com/amll-dev/amll-ttml-db>，按网易云曲目 ID 匹配，逐字时间轴部分为 CC0 社区贡献）、QQ 音乐的 QRC 公开曲库响应以及酷狗音乐的 KRC 公开歌词数据（按歌名/歌手/时长匹配，公开请求不携带账号或 Cookie）；网易云 YRC 可用时也会采用。多来源并行后按真实词级覆盖率选最优；QRC 协议与来源顺序参考了 [JPOP Corpus Tool](https://github.com/Yisoragoto/jpop-corpus-tool) 的公开文档，QRC 解码和解析为本项目独立实现。歌词文本与时间轴版权归原作者/权利人所有；没有完整逐字数据的歌曲或句子自动回退到逐行歌词，中文也沿用相同的回退规则。
+
+## CD 读取组件与许可
+
+Windows 版 CD 自动模式在 MCI 不可用时使用的缓冲流回退（以及抓轨读取）依赖 `resources/yoru-cd-stream.exe`（GPL-3.0-or-later），它由 GNU libcdio 2.4.0（GPL-3.0-or-later，包含 Windows raw audio IOCTL 修改）和 GNU libiconv 1.19.1（LGPL-2.1-or-later）构建。完整源码、补丁与许可文本随包放在 `resources/cd-stream/`；这些是聚合分发的独立组件，主程序其余代码仍为 MIT。Linux 包不启用 CD 功能。
 
 ## 免责声明
 

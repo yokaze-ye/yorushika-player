@@ -23,8 +23,10 @@ Add-Type -TypeDefinition $cs | Out-Null
 
 $alias = "yorucd"
 $opened = $false
+$script:requestId = $null
 
 function Write-JsonLine($obj) {
+    if ($null -ne $script:requestId) { $obj["id"] = $script:requestId }
     $json = $obj | ConvertTo-Json -Compress -Depth 5
     [Console]::Out.WriteLine($json)
     [Console]::Out.Flush()
@@ -35,13 +37,21 @@ while ($true) {
     if ($null -eq $line) { break }
     $trim = $line.Trim()
     if (-not $trim) { continue }
-    $p = @($trim -split "\s+")
-    $cmd = $p[0]
+    $raw = @($trim -split "\s+")
+    $script:requestId = $null
+    if ($raw.Count -gt 1 -and $raw[0] -match "^\d+$") {
+        $script:requestId = [int64]$raw[0]
+        $cmd = [string]$raw[1]
+        if ($raw.Count -gt 2) { $p = @($raw[2..($raw.Count - 1)]) } else { $p = @() }
+    } else {
+        $cmd = [string]$raw[0]
+        if ($raw.Count -gt 1) { $p = @($raw[1..($raw.Count - 1)]) } else { $p = @() }
+    }
     $e = 0
     $r = ""
     try {
         if ($cmd -eq "open") {
-            $drive = [string]$p[1]
+            $drive = [string]$p[0]
             if ($opened) {
                 $e = 0
                 $r = [CdMciNative]::Send("close $alias", [ref]$e) | Out-Null
@@ -93,8 +103,8 @@ while ($true) {
         }
 
         if ($cmd -eq "play") {
-            $start = [int64]$p[1]
-            $end = [int64]$p[2]
+            $start = [int64]$p[0]
+            $end = [int64]$p[1]
             $e = 0
             $null = [CdMciNative]::Send("play $alias from $start to $end", [ref]$e)
             Write-JsonLine @{ ok = ($e -eq 0); err = $e }
@@ -123,7 +133,7 @@ while ($true) {
         }
 
         if ($cmd -eq "seek") {
-            $to = [int64]$p[1]
+            $to = [int64]$p[0]
             $e = 0
             $null = [CdMciNative]::Send("seek $alias to $to", [ref]$e)
             Write-JsonLine @{ ok = ($e -eq 0); err = $e }

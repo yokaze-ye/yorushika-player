@@ -7,7 +7,9 @@ import { autoTimingForDuration, estimatePlaybackTime, findActiveLyricIndex, mapL
 import { Matcher, cleanName, nameCandidates, leadingTrackNumber, normKey, score } from '../src/main/modules/library/match.ts';
 import crypto from 'node:crypto';
 import { signUpdateManifest, verifyUpdateManifest } from '../build/update-manifest.mjs';
-import { durationMatches, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseLrc, parseTtml, parseYrc } from '../src/common/lyrics.ts';
+import { durationMatches, furiganaKaraokeWords, isCredit, isInstrumentalNotice, lyricTitleKey, normKey as lyricNormKey, parseKrc, parseLrc, parseQrc, parseTtml, parseYrc, translationKaraokeWords, validKaraokeWords } from '../src/common/lyrics.ts';
+import { selectKugouSong } from '../src/main/modules/server/kugou-lyrics.ts';
+import { decodeQqQrcHex, selectQqSong } from '../src/main/modules/server/qq-lyrics.ts';
 import { rankBiliCandidates } from '../src/common/bili-rank.ts';
 import { compareVersions, evaluateUpdate } from '../src/common/update.ts';
 import { isOfficialReleaseAssetUrl } from '../src/common/update-url.ts';
@@ -15,6 +17,8 @@ import { isAllowedExternalUrl, isBilibiliDomainUrl } from '../src/common/externa
 import { sanitizeTiming } from '../src/main/modules/server/lyric-timing-store.ts';
 import { cleanTitle, durToSec, isAllowedUploader, wbiSignedQuery } from '../src/main/modules/bili/bili-http.ts';
 import { isMediaKeyAction } from '../src/common/jsb.ts';
+import { DEFAULT_PREFERENCES, sanitizeDesktopLyricsFontSize } from '../src/common/preferences.ts';
+import { desktopLyricsClickAction, sanitizeDesktopLyricsCommand, sanitizeDesktopLyricsMove, sanitizeDesktopLyricsPayload } from '../src/common/desktop-lyrics.ts';
 
 const baseState = { ...defaultState(), volume: 0.35, lastTitle: '藍二乗', position: 12.5, mode: 2, queue: ['藍二乗'] };
 
@@ -41,6 +45,21 @@ test('state schema: 错误版本/越界/类型错误返回 null', () => {
   ]) {
     assert.equal(parsePersistedState(bad), null, JSON.stringify(bad));
   }
+});
+
+test('CD 播放偏好：默认自动（优先 MCI、失败自动回退），且不算作用户手动选择', () => {
+  assert.equal(DEFAULT_PREFERENCES.cdEngine, 'auto');
+  assert.equal(DEFAULT_PREFERENCES.cdEngineManual, false);
+});
+
+test('桌面歌词字号：默认 42，合法数值四舍五入并限制在 22–52', () => {
+  assert.equal(DEFAULT_PREFERENCES.desktopLyricsFontSize, 42);
+  assert.equal(sanitizeDesktopLyricsFontSize(undefined), 42);
+  assert.equal(sanitizeDesktopLyricsFontSize('not-a-number'), 42);
+  assert.equal(sanitizeDesktopLyricsFontSize(41.6), 42);
+  assert.equal(sanitizeDesktopLyricsFontSize(1), 22);
+  assert.equal(sanitizeDesktopLyricsFontSize(999), 52);
+  assert.equal(sanitizeDesktopLyricsFontSize('44'), 44);
 });
 
 test('redactLog: Cookie/token/查询串/用户目录脱敏', () => {
@@ -112,6 +131,8 @@ test('LRC: 多时间戳拆行、排序、credit 过滤、忽略无时间戳行',
   ]);
   assert.equal(parseLrc('').length, 0);
   assert.equal(isCredit('作曲 : n-buna'), true);
+  assert.equal(isCredit('词：n-buna'), true);
+  assert.equal(isCredit('曲：n-buna'), true);
   assert.equal(isCredit('普通の歌詞'), false);
 });
 
@@ -149,6 +170,217 @@ test('逐字歌词解析：Enhanced LRC / YRC / TTML', () => {
   ]);
   assert.equal(ttmlLines[1].text, 'う');
   assert.equal(ttmlLines[1].words, undefined);
+});
+
+test('逐字歌词：缺失/覆盖不全/越界的真实时间轴退回整行，不补造', () => {
+  const line = {
+    t: 1,
+    text: 'あいう',
+    words: [
+      { t: 1, e: 1.5, text: 'あ' },
+      { t: 1.5, e: 2.4, text: 'い' },
+      { t: 2.4, e: 3.6, text: 'う' },
+    ],
+  };
+  assert.ok(validKaraokeWords(line, 4, 5));
+  assert.equal(validKaraokeWords(line, 3.5), null, '不能越过下一行');
+  assert.equal(validKaraokeWords(line, 4, 3.4), null, '不能越过音频结尾');
+  assert.equal(validKaraokeWords({ ...line, text: 'あいえ' }, 4), null, '文本必须完整覆盖');
+  assert.equal(validKaraokeWords({ ...line, words: line.words.slice(0, 2) }, 4), null, '缺少词尾');
+  assert.equal(
+    validKaraokeWords(
+      { t: 1, text: 'あい', words: [{ t: 1, e: 2, text: 'あ' }, { t: 1.8, e: 2.5, text: 'い' }] },
+      4,
+    ),
+    null,
+    '时间重叠',
+  );
+  // 没有结尾时间、也没有下一行可借时，宁可退回整行，也不加一个估算的 0.5s。
+  const truncated = parseLrc('[00:01.00]<00:01.00>あ<00:02.00>い');
+  assert.equal(truncated.length, 1);
+  assert.equal(truncated[0].words, undefined);
+});
+
+test('中文逐字歌词：只从日语 words 派生同一段时间，日语缺时间则回退整句翻译', () => {
+  const line = {
+    t: 1,
+    text: 'あいう',
+    tr: '你好呀',
+    words: [
+      { t: 1, e: 1.5, text: 'あ' },
+      { t: 1.5, e: 2.4, text: 'い' },
+      { t: 2.4, e: 3.6, text: 'う' },
+    ],
+  };
+  const derived = translationKaraokeWords(line, 4, 5);
+  assert.ok(derived);
+  assert.equal(derived.map((w) => w.text).join(''), '你好呀');
+  assert.equal(derived[0].t, 1);
+  assert.equal(derived.at(-1).e, 3.6);
+  for (let i = 0; i < derived.length; i++) {
+    assert.ok(derived[i].e > derived[i].t);
+    if (i) assert.ok(derived[i].t >= derived[i - 1].e);
+  }
+  // 词间的真实停顿不拿来给中文填色：第一字跟第一词结束，第二字从下一词开始。
+  const withGap = {
+    t: 1,
+    text: 'あい',
+    tr: '你好',
+    words: [
+      { t: 1, e: 1.5, text: 'あ' },
+      { t: 2, e: 2.5, text: 'い' },
+    ],
+  };
+  assert.deepEqual(translationKaraokeWords(withGap, 4), [
+    { t: 1, e: 1.5, text: '你' },
+    { t: 2, e: 2.5, text: '好' },
+  ]);
+  assert.equal(translationKaraokeWords({ ...line, words: undefined }), null, '没有逐字源时不生成翻译时间');
+  assert.equal(translationKaraokeWords({ ...line, tr: '' }), null);
+  assert.equal(translationKaraokeWords(line, 3.4), null, '越过下一行时不派生');
+});
+
+test('平假名模式逐字：注音分段沿用同一句词时间，不因 ruby 丢失逐字填色', () => {
+  const line = {
+    t: 0.2,
+    text: '夜の風が吹く',
+    words: [
+      { t: 0.2, e: 0.4, text: '夜の' },
+      { t: 0.4, e: 0.6, text: '風が' },
+      { t: 0.6, e: 0.8, text: '吹く' },
+    ],
+  };
+  const segs = [
+    { s: '夜', r: 'よる' },
+    { s: 'の' },
+    { s: '風', r: 'かぜ' },
+    { s: 'が' },
+    { s: '吹', r: 'ふ' },
+    { s: 'く' },
+  ];
+  const got = furiganaKaraokeWords(line, segs, 1.0);
+  assert.ok(got);
+  assert.deepEqual(got.map((w) => ({ t: Number(w.t.toFixed(6)), e: Number(w.e.toFixed(6)), text: w.text })), [
+    { t: 0.2, e: 0.3, text: '夜' },
+    { t: 0.3, e: 0.4, text: 'の' },
+    { t: 0.4, e: 0.5, text: '風' },
+    { t: 0.5, e: 0.6, text: 'が' },
+    { t: 0.6, e: 0.7, text: '吹' },
+    { t: 0.7, e: 0.8, text: 'く' },
+  ]);
+  assert.equal(furiganaKaraokeWords(line, [{ s: '違う文' }], 1.0), null, '注音正文不匹配时不乱套时间');
+  assert.equal(furiganaKaraokeWords({ ...line, words: undefined }, segs), null);
+});
+
+test('桌面歌词开关：连点 1/2/3 下依次打开、锁定、关闭；面板命令白名单', () => {
+  assert.equal(desktopLyricsClickAction(1), 'show');
+  assert.equal(desktopLyricsClickAction(2), 'lock');
+  assert.equal(desktopLyricsClickAction(3), 'hide');
+  assert.equal(desktopLyricsClickAction(0), null);
+  assert.equal(desktopLyricsClickAction(4), null);
+
+  assert.deepEqual(sanitizeDesktopLyricsCommand({ type: 'next' }), { type: 'next' });
+  assert.deepEqual(sanitizeDesktopLyricsCommand({ type: 'cycleMode' }), { type: 'cycleMode' });
+  assert.deepEqual(sanitizeDesktopLyricsCommand({ type: 'setVolume', value: 0.3 }), {
+    type: 'setVolume',
+    value: 0.3,
+  });
+  assert.deepEqual(sanitizeDesktopLyricsCommand({ type: 'setVolume', value: 9 }), {
+    type: 'setVolume',
+    value: 1,
+  });
+  assert.equal(sanitizeDesktopLyricsCommand({ type: 'quit' }), null);
+  assert.equal(sanitizeDesktopLyricsCommand({ type: 'setVolume', value: 'loud' }), null);
+  assert.equal(sanitizeDesktopLyricsCommand(null), null);
+  assert.deepEqual(sanitizeDesktopLyricsCommand({ type: 'toggleStudy' }), { type: 'toggleStudy' });
+  assert.deepEqual(sanitizeDesktopLyricsMove({ dx: 12.4, dy: -3.6 }), { dx: 12, dy: -4 });
+  assert.deepEqual(sanitizeDesktopLyricsMove({ dx: 999, dy: -999 }), { dx: 500, dy: -500 });
+  assert.equal(sanitizeDesktopLyricsMove({ dx: 0, dy: 0 }), null);
+  assert.equal(sanitizeDesktopLyricsMove({ dx: 'x', dy: 1 }), null);
+
+  const payload = sanitizeDesktopLyricsPayload({
+    title: '藍二乗',
+    playing: true,
+    currentTime: 1,
+    mode: 2,
+    volume: 0.42,
+    study: true,
+    furigana: [[{ s: '夜', r: 'よる' }, { s: '風' }]],
+    lines: [{ t: 1, text: '夜', tr: '夜', words: [{ t: 1, e: 2, text: '夜' }] }],
+    revision: 'r',
+  });
+  assert.equal(payload?.mode, 2);
+  assert.equal(payload?.volume, 0.42);
+  assert.equal(payload?.study, true);
+  assert.deepEqual(payload?.furigana, [[{ s: '夜', r: 'よる' }, { s: '風' }]]);
+});
+
+test('逐字歌词：酷狗 KRC 行内时间与词偏移解析', () => {
+  const krc = [
+    '[ti:测试]',
+    '[1000,2000]<0,500,0>あ<500,500,0>い<1000,1000,0>う',
+    '[4000,1000]普通の行',
+  ].join('\n');
+  const lines = parseKrc(krc);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[0].t, 1);
+  assert.equal(lines[0].text, 'あいう');
+  assert.deepEqual(lines[0].words, [
+    { t: 1, e: 1.5, text: 'あ' },
+    { t: 1.5, e: 2, text: 'い' },
+    { t: 2, e: 3, text: 'う' },
+  ]);
+  assert.equal(lines[1].text, '普通の行');
+  assert.equal(lines[1].words, undefined);
+});
+
+test('逐字歌词：QQ QRC 解密、后缀词时间与候选筛选', () => {
+  const xml = decodeQqQrcHex(
+    'ee7befb746f93831d42dcdf2e21f0d5d833c044042289012e0c11abf870c7dfb9c809065c5235ff1cf6f94cef240c69add963e0164dd48ddbfc31abddb1b167277d92192f367e70a22f0ba7ac5e81564dd377778fc4103ff',
+  );
+  assert.equal(
+    xml,
+    '<QrcInfos><Lyric_1 LyricType="1" LyricContent="[1000,600]hi(1000,200)!(1200,400)"/></QrcInfos>',
+    'QQ QRC 非标准 DES 与 zlib 解密应得到原始 XML',
+  );
+  const pinned = parseQrc(xml);
+  assert.equal(pinned.length, 1);
+  assert.equal(pinned[0].text, 'hi!');
+  assert.deepEqual(pinned[0].words, [
+    { t: 1, e: 1.2, text: 'hi' },
+    { t: 1.2, e: 1.6, text: '!' },
+  ]);
+  const malformed = parseQrc('[1000,2000]<bad>');
+  assert.equal(malformed[0]?.words, undefined, '异常内容不应生成假的逐字时间');
+  const bare = parseQrc('[1000,2000]あ(1000,500) い(1500,600)う(2100,900)');
+  assert.equal(bare[0].text, 'あ いう');
+  assert.deepEqual(bare[0].words, [
+    { t: 1, e: 1.5, text: 'あ' },
+    { t: 1.5, e: 2.1, text: ' い' },
+    { t: 2.1, e: 3, text: 'う' },
+  ]);
+  const songs = [
+    { id: 1, name: '藍二乗', interval: 248, album: { name: '藍二乗' }, singer: [{ name: 'ヨルシカ' }] },
+    { id: 2, name: '藍二乗 (Live)', interval: 248, album: { name: 'LIVE' }, singer: [{ name: 'ヨルシカ' }] },
+    { id: 3, name: '藍二乗', interval: 248, album: { name: '翻唱' }, singer: [{ name: '其他歌手' }] },
+  ];
+  assert.equal(selectQqSong(songs, '藍二乗', 246)?.id, '1');
+  assert.equal(selectQqSong(songs, '藍二乗', 150), null, '时长明显不符时不采用');
+});
+
+test('逐字歌词：酷狗候选按歌手/标题/版本/时长筛选', () => {
+  const songs = [
+    { album_audio_id: 1, songname: '藍二乗', singername: 'ヨルシカ', album_name: 'ヨルシカ LIVE「月光」', duration: 241, hash: 'a' },
+    { album_audio_id: 2, songname: '藍二乗', singername: 'ヨルシカ', album_name: 'だから僕は音楽を辞めた', duration: 246, hash: 'b' },
+    { album_audio_id: 3, songname: '藍二乗', singername: '其他歌手', album_name: '翻唱', duration: 246, hash: 'c' },
+    { album_audio_id: 4, songname: '藍二乗 (Live)', singername: 'ヨルシカ', album_name: '现场', duration: 246, hash: 'd' },
+    { album_audio_id: 5, songname: '言って。 (说吧。)', singername: 'ヨルシカ', album_name: '夏草が邪魔をする', duration: 242, hash: 'e' },
+  ];
+  const studio = selectKugouSong(songs, '藍二乗', 246);
+  assert.equal(studio?.id, '2');
+  assert.equal(selectKugouSong(songs, '藍二乗', 400), null, '本地时长完全对不上时不采用');
+  const translatedTitle = selectKugouSong(songs, '言って。', 242);
+  assert.equal(translatedTitle?.id, '5');
 });
 
 test('歌词匹配：时长容差/纯音乐占位/规范化', () => {

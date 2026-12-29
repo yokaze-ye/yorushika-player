@@ -5,6 +5,7 @@
  */
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { isMediaKeyAction, type JsbChannel, type JsbRequest, type JsbResponse, type MediaKeyAction, type YoruBridge } from '../common/jsb';
+import { sanitizeDesktopLyricsCommand } from '../common/desktop-lyrics';
 
 /**
  * preload：把主进程能力收敛成一个对象挂到 window.yoru。
@@ -58,6 +59,14 @@ const bridge: YoruBridge = {
     };
     ipcRenderer.on('yoru:desktop-lyrics-state', listener);
     return () => ipcRenderer.removeListener('yoru:desktop-lyrics-state', listener);
+  },
+  onDesktopLyricsCommand(handler): () => void {
+    const listener = (_event: Electron.IpcRendererEvent, command: unknown): void => {
+      const clean = sanitizeDesktopLyricsCommand(command);
+      if (clean) handler(clean);
+    };
+    ipcRenderer.on('yoru:desktop-lyrics-command', listener);
+    return () => ipcRenderer.removeListener('yoru:desktop-lyrics-command', listener);
   },
 };
 

@@ -10,6 +10,7 @@ const total = computed(() => catalog.songs.length);
 const pct = computed(() => (total.value ? Math.round((matched.value / total.value) * 100) : 0));
 const scanning = computed(() => lib.scan.running);
 const scanPct = computed(() => (lib.scan.total ? Math.round((lib.scan.done / lib.scan.total) * 100) : 0));
+const isMobile = window.yoru?.platform === 'android';
 
 const matchOpen = ref(false);
 const matchQuery = ref('');
@@ -79,7 +80,7 @@ async function applyMatch(title: string): Promise<void> {
           <div class="big">选择音频文件</div>
           <div class="small">MP3 / FLAC / M4A / WAV / OGG / OPUS · 可多选</div>
         </button>
-        <div class="drop-hint" style="margin-top: 12px">
+        <div v-if="!isMobile" class="drop-hint" style="margin-top: 12px">
           或 <button type="button" class="link" @click.stop="pickFolder">扫描整个文件夹</button>，适合整张专辑或整个曲库。
         </div>
         <div class="pathline">
@@ -89,8 +90,11 @@ async function applyMatch(title: string): Promise<void> {
           <div class="lib-progress-bar"><i :style="{ width: scanPct + '%' }"></i></div>
           <div class="lib-progress-text">正在扫描曲库：{{ lib.scan.done }}/{{ lib.scan.total }} {{ lib.scan.phase }}</div>
         </div>
-        <div class="drop-hint">
+        <div v-if="!isMobile" class="drop-hint">
           拖入会复制进播放器曲库并永久保存；整张专辑更推荐「扫描整个文件夹」，不占额外空间。副本位置：%LOCALAPPDATA%\YorushikaPlayer\library
+        </div>
+        <div v-else class="drop-hint">
+          Android 版会把选中的音频复制到应用私有目录；卸载应用会同时删除这些副本。第一版暂不支持整目录扫描，请直接多选音频文件。
         </div>
         <div class="hint">
           文件名包含曲名即可，例如 <b>ヨルシカ - ただ君に晴れ.flac</b> 或 <b>01 夏陰、ピアノを弾く.mp3</b>。序号与歌手前缀会自动去除。

@@ -170,6 +170,31 @@ export interface CdRipResult {
   error?: string;
 }
 
+export interface CdStreamOpenResult {
+  ok: boolean;
+  id?: string;
+  track?: number;
+  startLba?: number;
+  sectors?: number;
+  dataBytes?: number;
+  totalBytes?: number;
+  durationSec?: number;
+  error?: string;
+}
+
+export interface CdStreamStatus {
+  ok: boolean;
+  open: boolean;
+  id?: string;
+  track?: number;
+  totalChunks?: number;
+  bufferedChunks?: number;
+  bufferedBytes?: number;
+  dataBytes?: number;
+  reader?: { startChunk: number; nextChunk: number; endChunk: number } | null;
+  error?: string;
+}
+
 export interface CdMciStatus {
   ok: boolean;
   opened: boolean;

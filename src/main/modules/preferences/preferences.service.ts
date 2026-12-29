@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   DEFAULT_PREFERENCES,
+  sanitizeDesktopLyricsFontSize,
   type AppPreferences,
   type BiliSourceMode,
   type CdPlaybackEngine,
@@ -41,7 +42,13 @@ export class PreferencesService {
     if (p.lang === 'zh' || p.lang === 'en' || p.lang === 'ja') this.prefs.lang = p.lang as UiLanguage;
     if (typeof p.biliSource === 'boolean') this.prefs.biliSource = p.biliSource;
     if (p.biliMode === 'mix' || p.biliMode === 'bili') this.prefs.biliMode = p.biliMode as BiliSourceMode;
-    if (p.cdEngine === 'mci' || p.cdEngine === 'wav') this.prefs.cdEngine = p.cdEngine as CdPlaybackEngine;
+    if (p.cdEngine === 'auto' || p.cdEngine === 'wav') {
+      this.prefs.cdEngine = p.cdEngine as CdPlaybackEngine;
+      this.prefs.cdEngineManual = true;
+    }
+    if (typeof p.desktopLyricsFontSize === 'number' && Number.isFinite(p.desktopLyricsFontSize)) {
+      this.prefs.desktopLyricsFontSize = sanitizeDesktopLyricsFontSize(p.desktopLyricsFontSize);
+    }
     if (typeof p.autoUpdateCheck === 'boolean') this.prefs.autoUpdateCheck = p.autoUpdateCheck;
     this.save();
     return this.get();
@@ -55,8 +62,16 @@ export class PreferencesService {
       if (raw.lang === 'zh' || raw.lang === 'en' || raw.lang === 'ja') this.prefs.lang = raw.lang as UiLanguage;
       if (typeof raw.biliSource === 'boolean') this.prefs.biliSource = raw.biliSource;
       if (raw.biliMode === 'mix' || raw.biliMode === 'bili') this.prefs.biliMode = raw.biliMode as BiliSourceMode;
-      if (raw.cdEngine === 'mci' || raw.cdEngine === 'wav') this.prefs.cdEngine = raw.cdEngine as CdPlaybackEngine;
+      // 1.2.x 的 stream/mci 是两套手动模式；融合后统一迁移到 auto。
+      // 只有 WAV 仍保留原来的含义，继续尊重用户以前的选择。
+      const engine = raw.cdEngine === 'wav' ? 'wav' : 'auto';
+      this.prefs.cdEngine = engine;
+      this.prefs.cdEngineManual = raw.cdEngineManual === true;
+      if (typeof raw.desktopLyricsFontSize === 'number' && Number.isFinite(raw.desktopLyricsFontSize)) {
+        this.prefs.desktopLyricsFontSize = sanitizeDesktopLyricsFontSize(raw.desktopLyricsFontSize);
+      }
       if (typeof raw.autoUpdateCheck === 'boolean') this.prefs.autoUpdateCheck = raw.autoUpdateCheck;
+      if (raw.cdEngine !== engine) this.save();
     } catch (e) {
       this.prefs = { ...DEFAULT_PREFERENCES };
       this.log.warn('读取 prefs.json 失败，使用默认偏好：' + (e as Error).message);

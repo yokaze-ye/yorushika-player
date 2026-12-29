@@ -6,6 +6,8 @@ import type {
   BiliStatus,
   CdRipResult,
   CdMciStatus,
+  CdStreamOpenResult,
+  CdStreamStatus,
   CdStatusResult,
   LibrarySnapshot,
   Live,
@@ -46,6 +48,7 @@ export const api = {
   },
 
   audioUrl(title: string): string {
+    if (window.yoru?.audioUrl) return window.yoru.audioUrl(title);
     return url(`/api/audio?title=${encodeURIComponent(title)}`);
   },
 
@@ -123,6 +126,39 @@ export const api = {
 
   cdAudioUrl(discId: string, track: number): string {
     return url(`/api/cd-audio?disc=${encodeURIComponent(discId)}&track=${encodeURIComponent(String(track))}`);
+  },
+
+  async cdStreamOpen(discId: string, track: number): Promise<CdStreamOpenResult> {
+    try {
+      const res = await fetch(url('/api/cd/stream/open'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ discId, track }),
+      });
+      return (await res.json()) as CdStreamOpenResult;
+    } catch (e) {
+      return { ok: false, error: (e as Error).message };
+    }
+  },
+
+  async cdStreamClose(): Promise<void> {
+    try {
+      await fetch(url('/api/cd/stream/close'), { method: 'POST' });
+    } catch {
+      /* 关闭失败不影响切歌 */
+    }
+  },
+
+  async cdStreamStatus(): Promise<CdStreamStatus> {
+    try {
+      return (await (await fetch(url('/api/cd/stream/status'))).json()) as CdStreamStatus;
+    } catch {
+      return { ok: false, open: false };
+    }
+  },
+
+  cdStreamUrl(id: string): string {
+    return url(`/api/cd-stream?id=${encodeURIComponent(id)}`);
   },
 
   async cdMciStatus(): Promise<CdMciStatus> {

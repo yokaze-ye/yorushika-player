@@ -33,14 +33,24 @@ fs.writeFileSync(
     '',
     '- `resources/sung-readings.json`: singing-pronunciation readings compiled from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics. Only word-reading pairs are stored, not full lyrics. This project claims no ownership of the original lyrics or readings; for personal study only; please respect UtaTen\'s terms.',
     '- Word-level lyric timings are fetched from AMLL TTML DB (https://github.com/amll-dev/amll-ttml-db), a community-maintained library matched by NetEase Cloud Music track ID. Contributed timings are CC0 where applicable; lyric texts remain the property of their respective rights holders. For personal study only.',
+    '- Word-level lyric timings may also come from Kugou Music KRC public lyric data (matched by artist, title and duration; public requests carry no account or cookies). Lyric texts and timings remain the property of their respective rights holders. For personal study only.',
+    '- Windows CD buffered streaming uses yoru-cd-stream.exe (GPL-3.0-or-later), built from patched GNU libcdio 2.4.0 (GPL-3.0-or-later) and GNU libiconv 1.19.1 (LGPL-2.1-or-later). Source, patches and license texts are bundled under resources/cd-stream/. These are separate aggregated components; the rest of the player remains MIT-licensed.',
     '',
   ].join('\n'),
   'utf8',
 );
+const bundledComponents = [
+  { type: 'application', name: 'yoru-cd-stream', version: 'unversioned', licenses: [{ license: { id: 'GPL-3.0-or-later' } }], scope: 'bundled' },
+  { type: 'library', name: 'libcdio', version: '2.4.0', licenses: [{ license: { id: 'GPL-3.0-or-later' } }], scope: 'bundled' },
+  { type: 'library', name: 'libiconv', version: '1.19.1', licenses: [{ license: { id: 'LGPL-2.1-or-later' } }], scope: 'bundled' },
+];
 const bom = {
   bomFormat: 'CycloneDX', specVersion: '1.5', version: 1,
   metadata: { component: { type: 'application', name: pkg.name, version: pkg.version } },
-  components: rows.map((r) => ({ type: 'library', name: r.name, version: r.version, licenses: [{ license: { name: r.license } }], scope: r.scope })),
+  components: [
+    ...rows.map((r) => ({ type: 'library', name: r.name, version: r.version, licenses: [{ license: { name: r.license } }], scope: r.scope })),
+    ...bundledComponents,
+  ],
 };
 fs.writeFileSync(path.join(out, 'sbom.cdx.json'), JSON.stringify(bom, null, 2), 'utf8');
 console.log(`notices/sbom: ${rows.length} direct dependencies → release/THIRD_PARTY_NOTICES.md, release/sbom.cdx.json`);

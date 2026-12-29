@@ -23,16 +23,27 @@ const fail = (msg) => { console.error('✗ ' + msg); process.exitCode = 1; };
 const ok = (msg) => console.log('✓ ' + msg);
 
 const render = path.join(root, 'dist', 'render');
-const html = fs.readFileSync(path.join(render, 'index.html'), 'utf8');
-const refs = [...html.matchAll(/(?:src|href)="\.\/([^"]+)"/g)].map((m) => m[1].replace(/^\.\//, ''));
+const pages = ['index.html', 'desktop-lyrics.html'];
+const refs = [];
+for (const page of pages) {
+  const pagePath = path.join(render, page);
+  if (!fs.existsSync(pagePath)) {
+    fail(`缺少渲染页面：${page}`);
+    continue;
+  }
+  const html = fs.readFileSync(pagePath, 'utf8');
+  refs.push(...[...html.matchAll(/(?:src|href)="\.\/([^"]+)"/g)].map((m) => `${page}: ${m[1].replace(/^\.\//, '')}`));
+}
 const assetDir = path.join(render, 'assets');
 const assets = fs.existsSync(assetDir) ? fs.readdirSync(assetDir).filter((f) => /\.(js|css)$/.test(f)) : [];
-const missing = refs.filter((r) => !fs.existsSync(path.join(render, r)));
+const missing = refs.filter((r) => !fs.existsSync(path.join(render, r.replace(/^[^:]+: /, ''))));
 const unreferenced = assets.filter((a) => !refs.some((r) => r.includes('assets/' + a)));
-if (missing.length) fail('index.html 引用了不存在的资源：' + missing.join(', '));
-else ok('index.html 引用的资源全部存在');
-if (unreferenced.length) fail('assets 存在未引用的旧资源：' + unreferenced.join(', '));
-else ok('assets 没有未引用的 JS/CSS');
+if (missing.length) fail('页面引用了不存在的资源：' + missing.join(', '));
+else if (fs.existsSync(path.join(render, 'index.html')) && fs.existsSync(path.join(render, 'desktop-lyrics.html'))) {
+  ok('index.html 与 desktop-lyrics.html 引用的资源全部存在');
+}
+if (unreferenced.length) fail('assets 存在未被页面引用的旧资源：' + unreferenced.join(', '));
+else ok('assets 没有未被页面引用的 JS/CSS');
 
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 const releaseDir = path.join(root, 'release');

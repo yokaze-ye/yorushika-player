@@ -1,4 +1,4 @@
-Yorushika Player 1.2.1 (official release)
+Yorushika Player 1.3.1 (official release)
 =========================================
 
 A desktop player for the Japanese band Yorushika (ヨルシカ), built with
@@ -64,6 +64,32 @@ When the system forwards its media keys, play/pause, previous, next and stop
 work in the background. Stop pauses and rewinds to the beginning. System
 volume keys are never registered by the player.
 
+Desktop lyrics
+--------------
+On the Now Playing page, click the "词" button at the bottom to control the
+floating desktop lyrics. The clicks accumulate without a timeout: the first
+opens the overlay, the second locks it, and the third closes it. At rest the
+overlay is transparent and shows only the current line (with word-by-word
+fill when real timing is available) and its translation. The new-user font
+size is 42 and can be adjusted from 22 to 52; your choice is remembered.
+Hover over the overlay to show the dark glass control panel and drag it while
+unlocked to move it.
+
+When locked, the overlay stays transparent, lets mouse clicks pass through
+and does not take focus. The global shortcut Ctrl+Alt+L toggles the lock.
+If another app already uses that combination, Ctrl+Alt+Shift+L and then
+Ctrl+Alt+Y are tried automatically. You can also close and reopen the
+overlay from the "词" button to clear the lock.
+
+CD playback (Windows)
+---------------------
+The CD page offers Auto (recommended) and Ripped WAV. Auto tries MCI direct
+playback first; if MCI is unavailable it falls back to libcdio buffered
+streaming, and finally to a ripped WAV. Pausing records the current position
+and stops the disc immediately; resuming continues from that position, so it
+does not wait for the drive's slow hardware pause. The stream helper files
+live in resources/ (yoru-cd-stream.exe and libiconv-2.dll).
+
 Bilibili audio source (optional, off by default)
 ---------------------------------------------------
 Settings -> About -> "Use Bilibili as audio source".
@@ -78,8 +104,9 @@ rights holders; for personal preview only - please support official releases.
 Privacy
 -------
 * No telemetry, no analytics, no account required.
-* Network is used for: NetEase lyric lookup (by song title), Bilibili videos /
-  channel pages when you open LIVE or MV, Bilibili audio when the optional
+* Network is used for: NetEase lyric lookup and AMLL / Kugou timed-lyric
+  lookup (by song title / artist / duration), Bilibili videos / channel pages
+  when you open LIVE or MV, Bilibili audio when the optional
   "Bilibili audio source" is enabled, and the local HTTP server on 127.0.0.1
   used by the app itself.
 * Update checks contact GitHub Releases about 1.5 seconds after launch when
@@ -118,8 +145,8 @@ Troubleshooting
   send %LOCALAPPDATA%\YorushikaPlayer\data\electron.log.
 * Black window / GPU issues: launch with --disable-gpu
   (Yorushika.exe --disable-gpu) or set YORU_DISABLE_GPU=1.
-* Lyrics show "no lyrics": the first fetch needs network access to NetEase;
-  cached songs keep working offline.
+* Lyrics show "no lyrics": the first fetch needs network access to NetEase
+  and the timed-lyric sources (AMLL / Kugou); cached songs keep working offline.
 * If a folder cannot be written (for example the app is unzipped into
   Program Files), the app falls back to %LOCALAPPDATA% automatically.
 
@@ -135,6 +162,14 @@ Credits
 Fan project. All songs, lyrics and videos belong to their respective
 owners (n-buna, suis, Universal Music Japan and the Bilibili uploaders).
 
+CD audio streaming helper and third-party licenses
+--------------------------------------------------
+resources/yoru-cd-stream.exe is GPL-3.0-or-later and is built from patched
+GNU libcdio 2.4.0 (GPL-3.0-or-later) and GNU libiconv 1.19.1
+(LGPL-2.1-or-later). Full source, patches and license texts are included in
+resources/cd-stream/. These are separate aggregated components; the rest of
+the player remains MIT-licensed.
+
 Data sources
 ------------
 Singing-pronunciation readings in resources/sung-readings.json are compiled
@@ -142,3 +177,8 @@ from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics.
 The file stores word-reading pairs only, not full lyrics. This project claims
 no ownership of the original lyrics or readings; for personal study only;
 please respect UtaTen's terms.
+Word-level lyric timings may come from AMLL TTML DB
+(https://github.com/amll-dev/amll-ttml-db) and from Kugou Music's public KRC
+lyric data. Only song metadata and lyrics are requested; no account or
+cookies are sent. Lyric texts and timings belong to their respective rights
+holders; for personal study only.

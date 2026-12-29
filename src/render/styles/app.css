@@ -525,10 +525,11 @@ html[lang="ja"] .hero h1{font-size:clamp(32px,3.5vw,48px);line-height:1.42;word-
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .np-sub{font-size:11px;letter-spacing:.2em;color:var(--muted);margin-top:10px}
 .np-lyrics{grid-column:2;grid-row:2;min-height:0;position:relative;display:flex;flex-direction:column;align-items:center;gap:20px;
-  overflow-y:auto;overflow-x:hidden;padding:34px 10px;scroll-behavior:smooth;scrollbar-width:none;
+  overflow-y:auto;overflow-x:hidden;padding:34px 10px;scrollbar-width:none;
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent);
   mask-image:linear-gradient(to bottom,transparent,#000 14%,#000 86%,transparent)}
 .np-lyrics::-webkit-scrollbar{display:none}
+.np-lyrics.has-lines:before,.np-lyrics.has-lines:after{content:"";display:block;flex:none;height:50%;pointer-events:none}
 .nline{text-align:center;max-width:92%;opacity:.26;transform:scale(.94);
   transition:opacity .5s var(--ease),transform .5s var(--ease);flex:none}
 .nline .orig{font-family:var(--serif);font-size:20px;letter-spacing:.05em;line-height:1.5;color:var(--ink)}
@@ -658,9 +659,38 @@ img,svg{-webkit-user-drag:none;user-select:none}
 .np-sync-row .np-sync-reset{flex:.9;color:var(--muted)}
 .np-sync-hint{font-size:9px;color:var(--dim);line-height:1.5;margin-top:8px}
 .np-sync-btn.on{color:var(--ink);background:rgba(0,0,0,.05)}
+.np-word-btn{font-family:var(--serif);font-size:15px;font-weight:600;line-height:1;letter-spacing:0}
+.np-word-mark{display:block;transform:translateY(-.5px)}
+.np-word-btn.on{color:var(--ink);background:rgba(0,0,0,.055)}
+.np-word-btn{position:relative}
+.np-word-lock{
+  position:absolute;right:0;bottom:0;width:14px;height:14px;border-radius:50%;
+  display:grid;place-items:center;color:var(--paper);background:var(--ink);
+  box-shadow:0 0 0 2px var(--paper);animation:word-lock-in .32s cubic-bezier(.2,1.4,.4,1) both;
+}
+.np-word-lock svg{width:8px;height:8px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+@keyframes word-lock-in{0%{opacity:0;transform:scale(.35) rotate(-28deg)}100%{opacity:1;transform:none}}
 
-/* 逐字歌词：当前句按每个词/字的时间轴填色（学习模式仍用 ruby 行级高亮） */
+/* 逐字歌词：当前句只描摹真实时间轴——唱过为墨色，未唱为淡墨，正在唱的词从左到右填色。
+   颜色不做过渡，否则从透明渐变到墨色时每个词会闪一下。学习模式在 ruby 读音下继续使用同一套逐字填色。 */
+.nline .orig rt{font-size:.5em;font-weight:500;color:var(--muted);letter-spacing:0}
 .nline .kw{white-space:pre-wrap}
+.nline.on .orig.karaoke-line .kw{color:var(--ink)}
+.nline.on .orig.karaoke-line .kw[data-state="pending"]{color:rgba(17,17,16,.24)}
+.nline.on .orig.karaoke-line .kw[data-state="now"]{
+  color:transparent;
+  background-image:linear-gradient(90deg,var(--ink) var(--p,0%),rgba(17,17,16,.24) var(--p,0%));
+  -webkit-background-clip:text;background-clip:text;
+}
+/* 中文翻译沿用当前句日语 words 派生出的同一段时间轴，逐字填色规则与原句一致。 */
+.nline .tw{white-space:pre-wrap}
+.nline.on .tr .tw{color:var(--ink)}
+.nline.on .tr .tw[data-state="pending"]{color:rgba(17,17,16,.24)}
+.nline.on .tr .tw[data-state="now"]{
+  color:transparent;
+  background-image:linear-gradient(90deg,var(--ink) var(--p,0%),rgba(17,17,16,.24) var(--p,0%));
+  -webkit-background-clip:text;background-clip:text;
+}
 
 /* 桌面歌词开关（沿用设置页的简洁行样式） */
 .desktop-lyrics-pref{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 20px 12px;color:var(--muted)}

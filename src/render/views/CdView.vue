@@ -97,10 +97,10 @@ onMounted(() => {
           <button
             type="button"
             class="cd-engine-btn"
-            :class="{ active: cdPrefs.engine === 'mci' }"
-            data-engine="mci"
-            @click="setCdEngine('mci')"
-          >{{ t('cd.engineMci') }}<span class="cd-engine-rec">{{ t('cd.recommended') }}</span></button>
+            :class="{ active: cdPrefs.engine === 'auto' }"
+            data-engine="auto"
+            @click="setCdEngine('auto')"
+          >{{ t('cd.engineAuto') }}<span class="cd-engine-rec">{{ t('cd.recommended') }}</span></button>
           <button
             type="button"
             class="cd-engine-btn"

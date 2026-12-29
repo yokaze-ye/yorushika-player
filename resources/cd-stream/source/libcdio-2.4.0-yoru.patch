@@ -1,0 +1,99 @@
+--- a/libcdio-2.4.0/lib/driver/MSWindows/win32.c
++++ b/libcdio-2.4.0/lib/driver/MSWindows/win32.c
+@@ -391,14 +391,14 @@
+   _img_private_t *p_env = p_user_data;
+   if ( p_env->hASPI ) {
+     return read_audio_sectors_aspi( p_env, p_buf, i_lsn, i_blocks );
+-  } else {
+-#if 0
+-    return read_audio_sectors_win32ioctl( p_env, p_buf, i_lsn, i_blocks );
+-#else
+-    return mmc_read_sectors( p_env->gen.cdio, p_buf, i_lsn,
+-                                  CDIO_MMC_READ_TYPE_CDDA, i_blocks);
+-#endif
+-  }
++  }
++  if ( p_env->h_device_handle ) {
++    driver_return_code_t rc =
++      read_audio_sectors_win32ioctl( p_env, p_buf, i_lsn, i_blocks );
++    if ( rc == DRIVER_OP_SUCCESS ) return rc;
++  }
++  return mmc_read_sectors( p_env->gen.cdio, p_buf, i_lsn,
++                                CDIO_MMC_READ_TYPE_CDDA, i_blocks);
+ }
+ 
+ /**
+--- a/libcdio-2.4.0/lib/driver/MSWindows/win32_ioctl.c
++++ b/libcdio-2.4.0/lib/driver/MSWindows/win32_ioctl.c
+@@ -816,25 +816,35 @@
+ read_audio_sectors_win32ioctl (_img_private_t *p_env, void *data, lsn_t lsn,
+                                unsigned int nblocks)
+ {
+-  DWORD dw_bytes_returned;
+   RAW_READ_INFO cdrom_raw;
+-
+-  /* Initialize CDROM_RAW_READ structure */
+-  cdrom_raw.DiskOffset.QuadPart = (long long) CDIO_CD_FRAMESIZE_RAW * lsn;
+-  cdrom_raw.SectorCount = nblocks;
+-  cdrom_raw.TrackMode = CDDA;
+-
+-  if( DeviceIoControl( p_env->h_device_handle,
+-                       IOCTL_CDROM_RAW_READ, &cdrom_raw,
+-                       sizeof(RAW_READ_INFO), data,
+-                       CDIO_CD_FRAMESIZE_RAW * nblocks,
+-                       &dw_bytes_returned, NULL ) == 0 ) {
+-    cdio_info("Error reading audio-mode lsn %lu\n)",
+-                (long unsigned int) lsn);
+-    windows_error(CDIO_LOG_INFO, GetLastError());
+-    return DRIVER_OP_ERROR;
+-  }
+-  return DRIVER_OP_SUCCESS;
++  DWORD expected = (DWORD)(CDIO_CD_FRAMESIZE_RAW * nblocks);
++  int attempt;
++
++  /*
++   * Windows RAW_READ expects DiskOffset in units of 2048, even for CDDA
++   * where each returned sector is 2352 bytes.  Try the raw IOCTL first:
++   * some USB bridges do not implement MMC READ CD (mmc_read_sectors), which
++   * the WIN32 driver otherwise uses for audio.  Callers fall back to MMC.
++   */
++  for (attempt = 0; attempt < 5; attempt++) {
++    DWORD dw_bytes_returned = 0;
++    cdrom_raw.DiskOffset.QuadPart = (long long)2048 * lsn;
++    cdrom_raw.SectorCount = nblocks;
++    cdrom_raw.TrackMode = CDDA;
++
++    if( DeviceIoControl( p_env->h_device_handle,
++                         IOCTL_CDROM_RAW_READ, &cdrom_raw,
++                         sizeof(RAW_READ_INFO), data,
++                         expected, &dw_bytes_returned, NULL ) != 0
++        && dw_bytes_returned >= expected ) {
++      return DRIVER_OP_SUCCESS;
++    }
++    Sleep(100);
++  }
++  cdio_info("Error reading audio-mode lsn %lu\n",
++              (long unsigned int) lsn);
++  windows_error(CDIO_LOG_INFO, GetLastError());
++  return DRIVER_OP_ERROR;
+ }
+ 
+ /**
+@@ -983,8 +993,16 @@
+                                              OPEN_EXISTING,
+                                              0,
+                                              NULL );
+-          if (env->h_device_handle == NULL)
++          /*
++           * CreateFile returns INVALID_HANDLE_VALUE (not NULL) on failure.
++           * Treat both as failure and clear the field, otherwise the raw-read
++           * path passes INVALID_HANDLE_VALUE to DeviceIoControl.
++           */
++          if (env->h_device_handle == NULL ||
++              env->h_device_handle == INVALID_HANDLE_VALUE) {
++                env->h_device_handle = NULL;
+                 return false;
++          }
+     }
+ #endif
+     env->b_ioctl_init = true;

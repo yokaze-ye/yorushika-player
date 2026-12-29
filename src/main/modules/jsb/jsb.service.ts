@@ -30,7 +30,16 @@ export class JsbService implements OnModuleInit {
         this.log.warn('JSB 拒绝非主窗口来源的调用');
         return Promise.resolve({ ok: false, error: 'untrusted sender' });
       }
-      if (sender === 'lyrics' && !['desktopLyrics.setLocked', 'desktopLyrics.setVisible', 'desktopLyrics.state'].includes(String(req?.channel))) {
+      if (
+        sender === 'lyrics' &&
+        ![
+          'desktopLyrics.setLocked',
+          'desktopLyrics.setVisible',
+          'desktopLyrics.state',
+          'desktopLyrics.command',
+          'desktopLyrics.moveBy',
+        ].includes(String(req?.channel))
+      ) {
         return Promise.resolve({ ok: false, error: 'channel not allowed for lyrics window' });
       }
       return this.dispatch(req);
@@ -130,6 +139,10 @@ export class JsbService implements OnModuleInit {
           return { ok: true, data: this.desktopLyrics.state() };
         case 'desktopLyrics.update':
           return this.desktopLyrics.update(req.payload);
+        case 'desktopLyrics.command':
+          return this.desktopLyrics.command(req.payload);
+        case 'desktopLyrics.moveBy':
+          return this.desktopLyrics.moveBy(req.payload);
         default:
           return { ok: false, error: 'unhandled channel' };
       }

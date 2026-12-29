@@ -5,12 +5,6 @@ import { lang, setLang, t } from '../lib/i18n';
 import { api } from '../lib/api';
 import { checkForUpdates, openUpdatePage, setAutoUpdateCheck, updates } from '../lib/updates';
 import {
-  desktopLyrics,
-  refreshDesktopLyricsState,
-  setDesktopLyricsLocked,
-  setDesktopLyricsVisible,
-} from '../lib/desktop-lyrics';
-import {
   about,
   appVersion,
   bili,
@@ -24,13 +18,8 @@ import {
 
 const props = defineProps<{ open: boolean }>();
 const emit = defineEmits<{ (e: 'close'): void }>();
-function toggleDesktopLyrics(): void {
-  void setDesktopLyricsVisible(!desktopLyrics.visible);
-}
-function toggleDesktopLyricsLock(): void {
-  void setDesktopLyricsLocked(!desktopLyrics.locked);
-}
-
+/** Android 第一版：B 站在线音源/账号与 GitHub 更新尚未接入，不展示对应入口。 */
+const isMobile = window.yoru?.platform === 'android';
 const langs: Array<{ id: Lang; label: string }> = [
   { id: 'zh', label: '简体中文' },
   { id: 'en', label: 'English' },
@@ -61,7 +50,6 @@ watch(
   () => props.open,
   (open) => {
     if (open && bili.enabled) void loadBiliStatus();
-    if (open) void refreshDesktopLyricsState();
   },
   { immediate: true },
 );
@@ -120,11 +108,12 @@ const updateState = computed(() => {
         </div>
       </div>
       <div class="settings-note">{{ t('settings.note') }}</div>
+      <div v-if="isMobile" class="settings-note android-note">{{ t('settings.androidNote') }}</div>
 
       <div class="settings-label about-label">{{ t('about.title') }}</div>
 
       <!-- B 站音源开关 + 账号入口 -->
-      <div class="bili-row">
+      <div v-if="!isMobile" class="bili-row">
         <div class="bili-text">
           <b>{{ t('bili.source') }}</b>
           <span>{{ t('bili.note') }}</span>
@@ -191,7 +180,7 @@ const updateState = computed(() => {
           <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7" /></svg>
         </button>
       </div>
-      <div class="bili-account">
+      <div v-if="!isMobile" class="bili-account">
         <span v-if="bili.loading">{{ t('bili.loggingIn') }}</span>
         <template v-else-if="bili.account.loggedIn">
           <span>{{ t('bili.loggedIn') }} · {{ bili.account.uname || t('bili.userFallback') }}</span>
@@ -203,7 +192,7 @@ const updateState = computed(() => {
           <button class="link" @click="clearBiliCache()">{{ t('bili.clear') }}</button>
         </span>
       </div>
-      <div class="bili-policy">{{ t('bili.cachePolicy') }}</div>
+      <div v-if="!isMobile" class="bili-policy">{{ t('bili.cachePolicy') }}</div>
 
       <!-- 作者：默认只显示这一行，点展开才看下面的版本信息 -->
       <div class="about-author">
@@ -226,7 +215,7 @@ const updateState = computed(() => {
           <span class="about-v">{{ about?.license || 'MIT' }}</span>
         </div>
         <div class="about-note">{{ t('about.note') }}</div>
-        <div class="about-actions">
+        <div v-if="!isMobile" class="about-actions">
           <button class="about-action" type="button" @click="exportDiagnostics">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M5 21h14" /></svg>
             {{ t('about.diagnostics') }}
@@ -236,7 +225,7 @@ const updateState = computed(() => {
             {{ updates.checking ? t('update.checking') : t('update.check') }}
           </button>
         </div>
-        <div v-if="updateText" class="about-update" :class="updateState" role="status" aria-live="polite">
+        <div v-if="!isMobile && updateText" class="about-update" :class="updateState" role="status" aria-live="polite">
           <span class="about-update-dot" aria-hidden="true"></span>
           <span class="about-update-text">{{ updateText }}</span>
           <button
@@ -248,8 +237,8 @@ const updateState = computed(() => {
             {{ t('update.open') }}
           </button>
         </div>
-        <div class="about-update-note">{{ t('update.githubNote') }}</div>
-        <div class="about-update-pref">
+        <div v-if="!isMobile" class="about-update-note">{{ t('update.githubNote') }}</div>
+        <div v-if="!isMobile" class="about-update-pref">
           <div>
             <b>{{ t('update.auto') }}</b>
             <span>{{ t('update.autoNote') }}</span>
@@ -266,41 +255,6 @@ const updateState = computed(() => {
             <i />
           </button>
         </div>
-      </div>
-
-      <div v-if="desktopLyrics.supported" class="desktop-lyrics-pref">
-        <div>
-          <b>{{ t('desktopLyrics.title') }}</b>
-          <span>{{ t('desktopLyrics.note') }}</span>
-        </div>
-        <button
-          class="switch"
-          type="button"
-          role="switch"
-          :aria-checked="desktopLyrics.visible"
-          :aria-label="t('desktopLyrics.title')"
-          :class="{ on: desktopLyrics.visible }"
-          @click="toggleDesktopLyrics"
-        >
-          <i />
-        </button>
-      </div>
-      <div v-if="desktopLyrics.supported && desktopLyrics.visible" class="desktop-lyrics-pref">
-        <div>
-          <b>{{ t('desktopLyrics.lock') }}</b>
-          <span>{{ t('desktopLyrics.lockNote') }}</span>
-        </div>
-        <button
-          class="switch"
-          type="button"
-          role="switch"
-          :aria-checked="desktopLyrics.locked"
-          :aria-label="t('desktopLyrics.lock')"
-          :class="{ on: desktopLyrics.locked }"
-          @click="toggleDesktopLyricsLock"
-        >
-          <i />
-        </button>
       </div>
 
       <div class="settings-ver">{{ versionText }}</div>

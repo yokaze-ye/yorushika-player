@@ -1,12 +1,13 @@
-Yorushika Player 1.2.1 (Linux x64, experimental)
+Yorushika Player 1.3.1 (Linux x64, experimental)
 ===================================================
 
 This is an experimental Linux build produced by cross-building the existing
-Electron app. It was smoke-tested on 2026-12-25 under WSL2 Ubuntu 24.04 x64
-(WSLg): startup, local library scan, WAV playback, lyrics/furigana, settings,
-external-link filtering and the auto-update preference all passed. It has not
-yet been validated on every native Linux distribution or desktop environment;
-audio and GPU behaviour depend on the host libraries.
+Electron app. The Linux build path has been smoke-tested under WSL2 Ubuntu
+24.04 x64 (WSLg): startup, local library scan, WAV playback, lyrics/furigana,
+settings, external-link filtering and the auto-update preference. See the
+repository's VERIFICATION.md for the latest run. It has not yet been validated
+on every native Linux distribution or desktop environment; audio and GPU
+behaviour depend on the host libraries.
 
 How to run
 ----------
@@ -21,14 +22,14 @@ How to run
 What works on Linux (code-level portable parts)
 -----------------------------------------------
 * Local music library, playback (HTML audio), queue, search, now playing
-* Lyrics and furigana
+* Lyrics (line and word highlighting), furigana and desktop lyrics
 * Bilibili audio source (requires network; login is a Chromium session cookie)
 * Official Bilibili MV/LIVE iframe
 * Theme / i18n / local settings
 
 Not available on Linux
 ----------------------
-* CD / MCI playback and CD ripping: the Windows MCI/PowerShell backends are
+* CD playback and CD ripping: the Windows MCI/PowerShell backends are
   intentionally disabled and the CD nav entry is hidden on non-Windows.
 * The Windows launcher (.cmd) and first-run SmartScreen unblocking are not used.
 
@@ -57,3 +58,9 @@ from UtaTen (https://utaten.com/, operated by IBG Media) furigana lyrics.
 The file stores word-reading pairs only, not full lyrics. This project claims
 no ownership of the original lyrics or readings; for personal study only;
 please respect UtaTen's terms.
+Word-level lyric timings may come from AMLL TTML DB
+(https://github.com/amll-dev/amll-ttml-db) and from Kugou Music's public KRC
+lyric data; lyric texts and timings belong to their respective rights holders.
+The Windows-only CD helper under resources/cd-stream is GPL-3.0-or-later
+(GNU libcdio 2.4.0 patched; GNU libiconv 1.19.1 LGPL-2.1-or-later), with full
+source and license texts bundled; CD playback is disabled on Linux.

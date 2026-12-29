@@ -11,15 +11,21 @@ import { APP_PATHS, type AppPaths } from '../../core/paths';
 import { LibraryService, type ImportResult } from '../library/library.service';
 import { PreferencesService } from '../preferences/preferences.service';
 import { UpdateService } from '../update/update.service';
-import { durationMatches, isInstrumentalNotice, lyricTitleKey, normKey, parseLrc, parseTtml, parseYrc, type LyricWord } from '../../../common/lyrics';
+import { durationMatches, isInstrumentalNotice, lyricTitleKey, normKey, parseKrc, parseLrc, parseQrc, parseTtml, parseYrc, type LyricWord } from '../../../common/lyrics';
+import { decodeKugouKrc, kugouHeaders, kugouSignedUrl, selectKugouSong, type KugouSong } from './kugou-lyrics';
+import { decodeQqQrcHex, selectQqSong, type QqSong } from './qq-lyrics';
 import { FuriganaService, type FuriganaSeg } from '../furigana/furigana.service';
 import { BiliService } from '../bili/bili.service';
 import { CdService } from '../cd/cd.service';
 import { CdMciService } from '../cd/cd-mci.service';
+import { CdStreamService } from '../cd/cd-stream.service';
 import { VersionService } from '../version/version.service';
 import { WindowService } from '../window/window.service';
 import { readBody, sendJson, sendText, serveFile } from './server-http';
 import { LyricTimingStore } from './lyric-timing-store';
+
+/** 逐字来源版本：新增 QQ QRC 后提升，旧缓存即使已有部分逐字也会强制重新比对一次。 */
+const LYRICS_WORDS_REVISION = 3;
 
 /**
  * 本地 HTTP 服务：页面（打包后）+ 曲库 API + Range 音频流。
@@ -45,6 +51,7 @@ export class ServerService {
     @Inject(BiliService) private readonly bili: BiliService,
     @Inject(CdService) private readonly cd: CdService,
     @Inject(CdMciService) private readonly cdMci: CdMciService,
+    @Inject(CdStreamService) private readonly cdStream: CdStreamService,
   ) {
     this.lyricTiming = new LyricTimingStore(path.join(paths.dataDir, 'lyric-timing.json'));
   }
@@ -143,6 +150,22 @@ export class ServerService {
         const f = this.cd.audioFile(q.get('disc') ?? '', Number(q.get('track') ?? 0));
         if (!f) return sendText(res, 'not found', 404);
         return serveFile(req, res, f);
+      }
+
+      if (p === '/api/cd/stream/open') {
+        if (req.method !== 'POST') return sendText(res, 'bad request', 400);
+        const data = (await this.jsonBody(req)) as { discId?: string; track?: number };
+        return sendJson(res, await this.cdStream.open(String(data.discId ?? ''), Number(data.track ?? 0)));
+      }
+      if (p === '/api/cd/stream/status') return sendJson(res, this.cdStream.status());
+      if (p === '/api/cd/stream/close') {
+        if (req.method !== 'POST') return sendText(res, 'bad request', 400);
+        this.cdStream.closeSession();
+        return sendJson(res, { ok: true });
+      }
+      if (p === '/api/cd-stream') {
+        if (req.method !== 'GET' && req.method !== 'HEAD') return sendText(res, 'method not allowed', 405);
+        return this.cdStream.serve(req, res, q.get('id') ?? '');
       }
 
       if (p === '/api/cd/open-rip-dir') {
@@ -483,7 +506,7 @@ export class ServerService {
       }
 
       try {
-        const fetched = await this.fetchLyricsFromNetease(title, hasDuration ? localDuration : undefined, hintDuration);
+        const fetched = await this.fetchLyricsFromSources(title, hasDuration ? localDuration : undefined, hintDuration);
         if (fetched.lines.length) {
           if (hasDuration) fetched.audioDuration = localDuration;
           this.writeLyricsCache(file, fetched);
@@ -508,13 +531,31 @@ export class ServerService {
     hintDuration: number | undefined,
     file: string,
   ): Promise<LyricsResult> {
-    if (this.hasWords(parsed.lines)) return parsed;
-    if (parsed.wordsCheckedAt && Date.now() - parsed.wordsCheckedAt < 7 * 24 * 3600 * 1000) return parsed;
+    const staleRevision = (parsed.wordsRevision ?? 0) < LYRICS_WORDS_REVISION;
+    const oldHasWords = this.hasWords(parsed.lines);
+    if (oldHasWords && !staleRevision) return parsed;
+    if (!staleRevision && parsed.wordsCheckedAt && Date.now() - parsed.wordsCheckedAt < 7 * 24 * 3600 * 1000) {
+      return parsed;
+    }
     try {
-      const fresh = await this.fetchLyricsFromNetease(title, duration, hintDuration, 3000);
+      const fresh = await this.fetchLyricsFromSources(title, duration, hintDuration, 4200);
       if (fresh.ok && fresh.lines.length) {
+        const freshHasWords = this.hasWords(fresh.lines);
+        const better =
+          !oldHasWords || (freshHasWords && this.wordsCoverage(fresh.lines) >= this.wordsCoverage(parsed.lines));
+        if (!better) {
+          // 新来源没有更好（例如网络临时失败或只有逐行）：保留旧歌词，但记录本次已查询，避免每次播放重复请求。
+          const checked: LyricsResult = {
+            ...parsed,
+            wordsRevision: LYRICS_WORDS_REVISION,
+            wordsCheckedAt: fresh.wordsCheckedAt ?? Date.now(),
+          };
+          this.writeLyricsCache(file, checked);
+          return checked;
+        }
         const merged: LyricsResult = {
           ...fresh,
+          wordsRevision: LYRICS_WORDS_REVISION,
           ...(fresh.refDuration ? {} : parsed.refDuration ? { refDuration: parsed.refDuration } : {}),
           ...(duration && duration > 0 ? { audioDuration: parsed.audioDuration ?? duration } : {}),
           wordsCheckedAt: fresh.wordsCheckedAt ?? Date.now(),
@@ -550,6 +591,7 @@ export class ServerService {
       src?: string;
       refDuration?: number;
       audioDuration?: number;
+      wordsRevision?: number;
       wordsCheckedAt?: number;
       lines?: Array<{
         t?: number;
@@ -577,6 +619,7 @@ export class ServerService {
     const rd = Number(j.refDuration);
     const ad = Number(j.audioDuration);
     const checked = Number(j.wordsCheckedAt);
+    const revision = Number(j.wordsRevision);
     return {
       ok: lines.length > 0,
       src: j.src,
@@ -584,6 +627,7 @@ export class ServerService {
       ...(Number.isFinite(rd) && rd > 0 ? { refDuration: rd } : {}),
       ...(Number.isFinite(ad) && ad > 0 ? { audioDuration: ad } : {}),
       ...(Number.isFinite(checked) && checked > 0 ? { wordsCheckedAt: checked } : {}),
+      ...(Number.isFinite(revision) && revision > 0 ? { wordsRevision: revision } : {}),
     };
   }
 
@@ -598,6 +642,7 @@ export class ServerService {
           refDuration: result.refDuration,
           ...(result.audioDuration ? { audioDuration: result.audioDuration } : {}),
           ...(result.wordsCheckedAt ? { wordsCheckedAt: result.wordsCheckedAt } : {}),
+          wordsRevision: LYRICS_WORDS_REVISION,
           lines: result.lines.map((l) => ({
             t: l.t,
             x: l.text,
@@ -612,7 +657,7 @@ export class ServerService {
     }
   }
 
-  private httpGetJson<T>(url: string, timeout = 7000): Promise<T> {
+  private httpGetJson<T>(url: string, timeout = 7000, extraHeaders: Record<string, string> = {}): Promise<T> {
     return new Promise<T>((resolve, reject) => {
       const req = https.get(
         url,
@@ -620,6 +665,7 @@ export class ServerService {
           headers: {
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
             Referer: 'https://music.163.com/',
+            ...extraHeaders,
           },
           timeout,
         },
@@ -640,6 +686,22 @@ export class ServerService {
     });
   }
 
+  private async httpPostJson<T>(
+    url: string,
+    body: unknown,
+    timeout = 5000,
+    extraHeaders: Record<string, string> = {},
+  ): Promise<T> {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...extraHeaders },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    return (await res.json()) as T;
+  }
+
   /** 只取公开 TTML 文本（逐字歌词社区库），限制体积与超时；不携带 Cookie。 */
   private httpGetText(url: string, timeout = 4000, headers: Record<string, string> = {}): Promise<string> {
     return new Promise<string>((resolve, reject) => {
@@ -647,7 +709,7 @@ export class ServerService {
         url,
         {
           headers: {
-            'User-Agent': 'YorushikaPlayer/1.2.1',
+            'User-Agent': 'YorushikaPlayer/1.3.1',
             Accept: 'application/xml,text/xml,text/plain,*/*',
             ...headers,
           },
@@ -682,11 +744,94 @@ export class ServerService {
     return lines.some((l) => Array.isArray(l.words) && l.words.length > 0);
   }
 
-  private mergeTranslations(lines: LyricLine[], trs: LyricLine[]): LyricLine[] {
-    if (!trs.length) return lines;
-    return lines.map((l) => {
+  /** 真实词级覆盖比例：用来在多个来源里挑覆盖率更高的那份，而不是固定迷信某一个站。 */
+  private wordsCoverage(lines: LyricLine[]): number {
+    if (!lines.length) return 0;
+    return lines.filter((l) => Array.isArray(l.words) && l.words.length > 0).length / lines.length;
+  }
+
+  private pickTimedSource(
+    items: Array<{ src: string; lines: LyricLine[] | null }>,
+  ): { src: string; lines: LyricLine[] } | null {
+    let best: { src: string; lines: LyricLine[]; score: number } | null = null;
+    for (const item of items) {
+      if (!item.lines?.length || !this.hasWords(item.lines) || isInstrumentalNotice(item.lines)) continue;
+      const score = this.wordsCoverage(item.lines);
+      if (!best || score > best.score + 1e-9) best = { src: item.src, lines: item.lines, score };
+    }
+    return best ? { src: best.src, lines: best.lines } : null;
+  }
+
+  /** QQ 等来源偶尔把网易云的一句长歌词拆成两三行；词级时间都在时把它们合回同一句，翻译也就对得上。 */
+  private mergeSplitLines(lines: LyricLine[], reference: LyricLine[]): LyricLine[] {
+    if (!reference.length) return lines;
+    const refs = reference.map((r) => ({ key: lyricTitleKey(r.text), t: r.t, tr: r.tr }));
+    const out: LyricLine[] = [];
+    let i = 0;
+    while (i < lines.length) {
+      const first = lines[i];
+      let merged = false;
+      for (let k = 2; k <= 4 && i + k <= lines.length; k++) {
+        const group = lines.slice(i, i + k);
+        // QQ 自带与 QRC 分行对齐的翻译时保留它自己的分行，不能再把两句合回一行。
+        if (group.every((g) => g.tr)) continue;
+        if (group.some((g) => !g.words?.length)) continue;
+        const key = group.map((g) => lyricTitleKey(g.text)).join('');
+        if (!key) continue;
+        const ref = refs.find((r) => r.key === key && Math.abs(r.t - first.t) <= 3.5);
+        if (!ref) continue;
+        out.push({
+          ...first,
+          text: group.map((g) => g.text).join(''),
+          words: group.flatMap((g) => g.words ?? []),
+          ...(ref.tr ? { tr: ref.tr } : {}),
+        });
+        i += k;
+        merged = true;
+        break;
+      }
+      if (!merged) {
+        out.push(first);
+        i++;
+      }
+    }
+    return out;
+  }
+
+  private mergeTranslations(lines: LyricLine[], trs: LyricLine[], reference: LyricLine[] = []): LyricLine[] {
+    const aligned = reference.length ? this.mergeSplitLines(lines, reference) : lines;
+    if (!trs.length) return aligned;
+    return aligned.map((l) => {
       if (l.tr) return l;
-      const tr = trs.find((x) => Math.abs(x.t - l.t) <= 0.8)?.text;
+      // 时间接近的翻译可能不止一条（换气、重复句、KRC/AMLL 与网易云时间略有偏差）；
+      // 取最近的一条，而不是数组里先出现的那一条，避免中文跟到相邻句。
+      let tr = '';
+      let best = 0.8 + 1e-9;
+      for (const x of trs) {
+        const delta = Math.abs(x.t - l.t);
+        if (delta < best) {
+          best = delta;
+          tr = x.text;
+        }
+      }
+      // QQ/KRC/AMLL 的行时间可能和网易云翻译相差超过 0.8 秒（前奏、间奏、版本剪裁）。
+      // 时间对不上时，再用网易云已对齐的逐行歌词按正文匹配同一句，避免中文成段消失。
+      if (!tr && reference.length) {
+        const key = lyricTitleKey(l.text);
+        if (key) {
+          let bestRef: LyricLine | null = null;
+          let bestDelta = Number.POSITIVE_INFINITY;
+          for (const ref of reference) {
+            if (!ref.tr || lyricTitleKey(ref.text) !== key) continue;
+            const delta = Math.abs(ref.t - l.t);
+            if (delta < bestDelta) {
+              bestDelta = delta;
+              bestRef = ref;
+            }
+          }
+          if (bestRef?.tr) tr = bestRef.tr;
+        }
+      }
       return tr && tr !== l.text ? { ...l, tr } : l;
     });
   }
@@ -717,6 +862,175 @@ export class ServerService {
       }
     }
     return null;
+  }
+
+  /**
+   * 酷狗公开歌词接口的 KRC 逐字时间轴。按歌名/歌手/时长严格挑版本，
+   * 只取公开歌词与时间轴，不带登录态；任何一步失败或超时都返回 null，回退逐行歌词。
+   */
+  private async fetchKugouKrc(title: string, duration?: number, hintDuration?: number, budgetMs = 5500): Promise<LyricLine[] | null> {
+    const deadline = Date.now() + Math.max(1500, budgetMs);
+    const remain = (): number => deadline - Date.now();
+    const searchUrl =
+      'https://mobiles.kugou.com/api/v3/search/song?showtype=14&highlight=&pagesize=20&tag_aggr=1&plat=0&sver=5' +
+      `&keyword=${encodeURIComponent(`ヨルシカ ${title}`)}&correct=1&api_ver=1&version=9108&page=1`;
+    const search = await this.httpGetJson<{ data?: { info?: KugouSong[] } }>(
+      searchUrl,
+      Math.min(2500, remain()),
+      { Referer: 'https://www.kugou.com/' },
+    );
+    const song = selectKugouSong(search.data?.info ?? [], title, duration, hintDuration);
+    if (!song || remain() < 500) return null;
+
+    const findUrl = kugouSignedUrl('https://lyrics.kugou.com/v1/search', {
+      album_audio_id: song.id,
+      duration: String(Math.round(song.duration * 1000)),
+      hash: song.hash,
+      keyword: `${song.singer.replace(/、/g, '/')} - ${song.name}`,
+      lrctxt: '1',
+      man: 'no',
+    });
+    const found = await this.httpGetJson<{
+      candidates?: Array<{ id?: string | number; accesskey?: string; duration?: number }>;
+    }>(findUrl, Math.min(2500, remain()), kugouHeaders());
+    const candidates = (found.candidates ?? [])
+      .filter((c) => Boolean(c) && /^\d+$/.test(String(c.id ?? '')) && typeof c.accesskey === 'string' && c.accesskey.length > 0)
+      .filter((c) => {
+        const d = Number(c.duration);
+        return !(song.duration > 0 && d > 0 && Math.abs(d / 1000 - song.duration) > 8);
+      })
+      .sort((a, b) => Math.abs((Number(a.duration) || 0) - song.duration * 1000) - Math.abs((Number(b.duration) || 0) - song.duration * 1000));
+
+    for (const cand of candidates.slice(0, 3)) {
+      if (remain() < 400) break;
+      try {
+        const downloadUrl = kugouSignedUrl('https://lyrics.kugou.com/download', {
+          accesskey: String(cand.accesskey),
+          charset: 'utf8',
+          client: 'mobi',
+          fmt: 'krc',
+          id: String(cand.id),
+          ver: '1',
+        });
+        const data = await this.httpGetJson<{ contenttype?: number; content?: string }>(
+          downloadUrl,
+          Math.min(3200, remain()),
+          kugouHeaders(),
+        );
+        if (data.contenttype === 2 || typeof data.content !== 'string' || !data.content) continue;
+        const text = decodeKugouKrc(data.content);
+        if (!text) continue;
+        const lines = parseKrc(text);
+        if (lines.length && this.hasWords(lines) && !isInstrumentalNotice(lines)) return lines;
+      } catch {
+        /* 换下一个候选；全部失败由调用方回退逐行歌词 */
+      }
+    }
+    return null;
+  }
+
+  /**
+   * QQ 音乐 QRC：公开曲库搜索拿数字 songID → GetPlayLyricInfo 取 QRC 密文 →
+   * 独立 QRC/DES 解码 → 解析成行/词时间。游客会话即可，不读取或保存任何账号 Cookie；
+   * 接口失败、只返回逐行歌词或候选不匹配时返回 null，由调用方回退其他来源。
+   */
+  private async fetchQqQrc(
+    title: string,
+    duration?: number,
+    hintDuration?: number,
+    budgetMs = 6500,
+  ): Promise<LyricLine[] | null> {
+    const deadline = Date.now() + Math.max(2200, budgetMs);
+    const remain = (): number => deadline - Date.now();
+    const searchUrl =
+      'https://c.y.qq.com/soso/fcgi-bin/client_search_cp?format=json&p=1&n=20&cr=1&new_json=1&w=' +
+      encodeURIComponent(`ヨルシカ ${title}`);
+    const search = await this.httpGetJson<{ data?: { song?: { list?: QqSong[] } } }>(
+      searchUrl,
+      Math.min(3000, remain()),
+      { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', Referer: 'https://y.qq.com/' },
+    );
+    const song = selectQqSong(search.data?.song?.list ?? [], title, duration, hintDuration);
+    if (!song || remain() < 700) return null;
+
+    const endpoint = 'https://u.y.qq.com/cgi-bin/musicu.fcg';
+    const headers = {
+      'User-Agent': 'okhttp/3.14.9',
+      Cookie: 'tmeLoginType=-1;',
+      Referer: 'https://y.qq.com/',
+    };
+    const comm: Record<string, unknown> = {
+      ct: 11,
+      cv: '1003006',
+      v: '1003006',
+      os_ver: '15',
+      phonetype: '24122RKC7C',
+      rom: 'Redmi/miro/miro:15/AE3A.240806.005/OS2.0.105.0.VOMCNXM:user/release-keys',
+      tmeAppID: 'qqmusiclight',
+      nettype: 'NETWORK_WIFI',
+      udid: '0',
+    };
+    const call = async <T>(method: string, module: string, param: unknown): Promise<T> =>
+      this.httpPostJson<T>(endpoint, { comm, request: { method, module, param } }, Math.min(3500, remain()), headers);
+    const sessionRes = await call<{
+      code?: number;
+      request?: { code?: number; data?: { session?: { uid?: unknown; sid?: unknown; userip?: unknown } } };
+    }>('GetSession', 'music.getSession.session', { caller: 0, uid: '0', vkey: 0 });
+    const session = sessionRes.request?.data?.session;
+    if (sessionRes.code !== 0 || !session) return null;
+    comm.uid = session.uid;
+    comm.sid = session.sid;
+    comm.userip = session.userip;
+    if (remain() < 500) return null;
+
+    const b64 = (value: string): string => Buffer.from(value, 'utf8').toString('base64');
+    const lyricRes = await call<{
+      code?: number;
+      request?: { code?: number; data?: { lyric?: unknown; trans?: unknown } };
+    }>('GetPlayLyricInfo', 'music.musichallSong.PlayLyricInfo', {
+      albumName: b64(song.album),
+      crypt: 1,
+      ct: 19,
+      cv: 2111,
+      interval: Math.round(song.duration),
+      lrc_t: 0,
+      qrc: 1,
+      qrc_t: 0,
+      roma: 0,
+      roma_t: 0,
+      singerName: b64(song.artist),
+      songID: Number(song.id),
+      songName: b64(song.name),
+      trans: 1,
+      trans_t: 0,
+      type: 0,
+    });
+    if (lyricRes.code !== 0 || lyricRes.request?.code !== 0) return null;
+    const cipher = lyricRes.request?.data?.lyric;
+    if (typeof cipher !== 'string' || !cipher) return null;
+    const text = decodeQqQrcHex(cipher);
+    if (!text) return null;
+    const lines = parseQrc(text).filter(
+      (line) => !(/\s-\s/.test(line.text) && /ヨルシカ|Yorushika/i.test(line.text)),
+    );
+    let translated = lines;
+    const transRaw = lyricRes.request?.data?.trans;
+    if (typeof transRaw === 'string' && transRaw) {
+      let transText = decodeQqQrcHex(transRaw);
+      if (!transText) {
+        try {
+          const decoded = Buffer.from(transRaw, 'base64').toString('utf8');
+          if (/^\s*\[/.test(decoded)) transText = decoded;
+        } catch {
+          /* 没有可用翻译时保留原歌词 */
+        }
+      }
+      if (transText) {
+        const trs = parseLrc(transText);
+        if (trs.length) translated = this.mergeTranslations(lines, trs);
+      }
+    }
+    return translated.length && this.hasWords(translated) && !isInstrumentalNotice(translated) ? translated : null;
   }
 
   /**
@@ -778,17 +1092,31 @@ export class ServerService {
   }
 
   /**
-   * 搜「曲名 + ヨルシカ」→ 取歌词：优先网易云逐字 yrc / AMLL TTML 逐字（按同一网易云 ID），
+   * 搜「曲名 + ヨルシカ」→ 取歌词：优先网易云逐字 yrc / AMLL TTML / 酷狗 KRC 逐字，
    * 失败则回退到网易云逐行 LRC，并按时间合并中文翻译。
+   * 网易云搜索被限流或不可用时，仍尝试用酷狗 KRC 作为独立的逐字歌词来源。
    */
-  private async fetchLyricsFromNetease(
+  private async fetchLyricsFromSources(
     title: string,
     duration?: number,
     hintDuration?: number,
     timeout = 7000,
   ): Promise<LyricsResult> {
     const chosen = await this.searchNeteaseSong(title, duration, timeout, hintDuration);
-    if (!chosen) return { ok: false, lines: [] };
+    if (!chosen) {
+      const [kugouOnly, qqOnly] = await Promise.all([
+        this.fetchKugouKrc(title, duration, hintDuration).catch(() => null),
+        this.fetchQqQrc(title, duration, hintDuration).catch(() => null),
+      ]);
+      const best = this.pickTimedSource([
+        { src: 'qq', lines: qqOnly },
+        { src: 'kugou', lines: kugouOnly },
+      ]);
+      if (best) {
+        return { ok: true, src: best.src, lines: best.lines, wordsCheckedAt: Date.now() };
+      }
+      return { ok: false, lines: [] };
+    }
     const id = chosen.id;
     const durationMs = Number(chosen.duration);
     const refDuration = Number.isFinite(durationMs) && durationMs > 0 ? Math.round(durationMs) / 1000 : undefined;
@@ -798,7 +1126,7 @@ export class ServerService {
       lrc?: { lyric?: string };
       tlyric?: { lyric?: string };
       yrc?: { lyric?: string };
-    }>(`https://music.163.com/api/song/lyric?id=${id}&lv=1&kv=1&tv=-1&yv=1&ytv=1&ytl=1&yrom=1`);
+      }>(`https://music.163.com/api/song/lyric/v1?id=${id}&lv=1&kv=1&tv=-1&yv=1&ytv=1&ytl=1&yrom=1`);
 
     const trs = parseLrc(String(lyric.tlyric?.lyric ?? ''));
     const lrcLines = parseLrc(String(lyric.lrc?.lyric ?? ''));
@@ -810,7 +1138,7 @@ export class ServerService {
     if (yrcText) {
       const yrcLines = parseYrc(yrcText);
       if (yrcLines.length && this.hasWords(yrcLines) && !isInstrumentalNotice(yrcLines)) {
-        const merged = this.mergeTranslations(yrcLines, trs);
+        const merged = this.mergeTranslations(yrcLines, trs, baseMerged);
         return {
           ok: true,
           src: 'netease+yrc',
@@ -821,13 +1149,22 @@ export class ServerService {
       }
     }
 
-    // 2) 同一网易云曲目 ID 的 AMLL TTML DB 社区逐字歌词
-    const amll = await this.fetchAmllTtml(id);
-    if (amll && amll.length && this.hasWords(amll) && !isInstrumentalNotice(amll)) {
-      const merged = this.mergeTranslations(amll, trs);
+    // 2) AMLL TTML DB、QQ QRC、酷狗 KRC 并行取；按真实词级覆盖率挑最优的一份。
+    const [amll, kugou, qq] = await Promise.all([
+      this.fetchAmllTtml(id),
+      this.fetchKugouKrc(title, duration, hintDuration).catch(() => null),
+      this.fetchQqQrc(title, duration, hintDuration).catch(() => null),
+    ]);
+    const best = this.pickTimedSource([
+      { src: 'netease+amll', lines: amll },
+      { src: 'netease+qq', lines: qq },
+      { src: 'netease+kugou', lines: kugou },
+    ]);
+    if (best) {
+      const merged = this.mergeTranslations(best.lines, trs, baseMerged);
       return {
         ok: true,
-        src: 'netease+amll',
+        src: best.src,
         lines: merged,
         ...(refDuration ? { refDuration } : {}),
         wordsCheckedAt: checkedAt,
@@ -880,6 +1217,8 @@ interface LyricsResult {
   audioDuration?: number;
   /** 最近一次确认逐字歌词（已查询过 AMLL/网易云）的时间戳 */
   wordsCheckedAt?: number;
+  /** 逐字来源版本，用于在新增来源后重新比对旧缓存。 */
+  wordsRevision?: number;
   lines: LyricLine[];
 }
 

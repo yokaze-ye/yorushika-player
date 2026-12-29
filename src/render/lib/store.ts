@@ -43,22 +43,47 @@ export function closeNowPlaying(): void {
   ui.nowPlaying = false;
 }
 
-export type CdEngine = 'mci' | 'wav';
+export type CdEngine = 'auto' | 'wav';
 
 function readCdEngine(): CdEngine {
   try {
-    return localStorage.getItem('yorushika.cdEngine') === 'wav' ? 'wav' : 'mci';
+    return localStorage.getItem('yorushika.cdEngine') === 'wav' ? 'wav' : 'auto';
   } catch {
-    return 'mci';
+    return 'auto';
   }
 }
 
-/** CD 播放方式：MCI 直接播 CD（默认）或只用抓轨 WAV（不转光驱）；记忆在 localStorage */
+let cdMciBroken = false;
+let cdStreamBroken = false;
+let cdStreamStarting = false;
+let cdStreamId = '';
+/** 每次切 CD 轨/离开 CD 都递增；异步返回时用它丢弃过期结果。 */
+let cdLoadSeq = 0;
+let cdMciActionBusy = false;
+let cdMciWanted: { playing: boolean; seq: number } | null = null;
+let cdReloadOnPlay = false;
+
+/** CD 播放方式：自动（MCI 优先，失败自动回退）或只用抓轨 WAV；记忆在 localStorage */
 export const cdPrefs = reactive({ engine: readCdEngine() as CdEngine });
 
 export async function setCdEngine(engine: CdEngine): Promise<void> {
-  const next: CdEngine = engine === 'wav' ? 'wav' : 'mci';
-  if (next === cdPrefs.engine) return;
+  const next: CdEngine = engine === 'wav' ? 'wav' : 'auto';
+  const broken = cdMciBroken || cdStreamBroken;
+  if (next === 'auto') {
+    // 再次点击「自动」时清掉本次会话的回退标记，允许重新尝试 MCI / 缓冲流。
+    cdMciBroken = false;
+    cdStreamBroken = false;
+  }
+  if (next === cdPrefs.engine) {
+    try {
+      localStorage.setItem('yorushika.cdEngine', next);
+    } catch {
+      /* ignore */
+    }
+    void savePrefs({ cdEngine: next });
+    if (next === 'auto' && broken && player.cdMode && player.cdTracks.length) await playCdAt(player.qi);
+    return;
+  }
   cdPrefs.engine = next;
   try {
     localStorage.setItem('yorushika.cdEngine', next);
@@ -66,7 +91,7 @@ export async function setCdEngine(engine: CdEngine): Promise<void> {
     /* ignore */
   }
   void savePrefs({ cdEngine: next });
-  toast(t(next === 'wav' ? 'cd.engineWavToast' : 'cd.engineMciToast'));
+  toast(t(next === 'wav' ? 'cd.engineWavToast' : 'cd.engineAutoToast'));
   if (player.cdMode && player.cdTracks.length) await playCdAt(player.qi);
 }
 
@@ -162,7 +187,7 @@ export async function hydratePreferences(): Promise<void> {
   if (p.lang === 'zh' || p.lang === 'en' || p.lang === 'ja') applyLangPreference(p.lang);
   if (typeof p.biliSource === 'boolean') bili.enabled = p.biliSource;
   if (p.biliMode === 'mix' || p.biliMode === 'bili') bili.mode = p.biliMode;
-  if (p.cdEngine === 'mci' || p.cdEngine === 'wav') cdPrefs.engine = p.cdEngine;
+  if (p.cdEngine === 'auto' || p.cdEngine === 'wav') cdPrefs.engine = p.cdEngine;
   if (typeof p.autoUpdateCheck === 'boolean') updates.autoCheck = p.autoUpdateCheck;
 }
 
@@ -260,6 +285,25 @@ audio.addEventListener('pause', () => {
 audio.addEventListener('ended', () => {
   if (!(player.cdMode && player.cdMci)) nextTrack(true);
 });
+audio.addEventListener('error', () => {
+  if (
+    !player.cdMode ||
+    player.cdMci ||
+    cdPrefs.engine !== 'auto' ||
+    cdStreamBroken ||
+    cdStreamStarting ||
+    !cdStreamId ||
+    !String(audio.src).includes('id=' + cdStreamId)
+  ) {
+    return;
+  }
+  // 缓冲流在中途失效：本次会话不再重试流式，回退到抓轨 WAV，避免反复报错。
+  // 自动模式下 MCI 已先失败过，所以这里会直接进入 WAV 兜底。
+  cdStreamBroken = true;
+  void api.cdStreamClose();
+  toast(t('cd.streamFallback'));
+  void playCdAt(player.qi);
+});
 
 export const fmt = (t: number): string => {
   if (!isFinite(t) || t <= 0) return '0:00';
@@ -272,6 +316,18 @@ export function setVolume(v: number): void {
   fadeToken++; // 手动调音量时取消进行中的渐变
   audio.volume = player.volume;
   void api.saveState({ volume: player.volume });
+}
+
+/**
+ * 歌词/桌面歌词用的实时播放位置：直接读 audio.currentTime，不能等 player.current 的 4Hz timeupdate。
+ * CD MCI 不走 HTMLAudio，仍用主进程轮询出来的 player.current。
+ */
+export function currentPlaybackPosition(): number {
+  if (player.cdMode && player.cdMci) return player.current;
+  if (!player.title && !player.cdMode) return player.current;
+  const t = audio.currentTime;
+  if (Number.isFinite(t) && (audio.readyState > 0 || player.playing)) return t;
+  return player.current;
 }
 
 /** 启动时恢复音量/播放模式/队列；上次曲目只做准备，不自动出声。 */
@@ -357,10 +413,13 @@ export function playerInfo(): Record<string, unknown> {
     duration: player.duration,
     current: player.current,
     playing: player.playing,
+    loading: player.loading,
     cdMode: player.cdMode,
     cdMci: player.cdMci,
+    mciBusy: cdMciActionBusy,
     qi: player.qi,
     mode: player.mode,
+    volume: player.volume,
     contextLength: player.context.length,
   };
 }
@@ -417,24 +476,34 @@ export function seekToTime(sec: number): void {
 
 export function togglePlay(): void {
   if (!player.title) return;
+  if (player.cdMode && player.loading) return;
+  if (player.cdMode && !player.cdMci && cdReloadOnPlay) {
+    cdReloadOnPlay = false;
+    void playCdAt(player.qi);
+    return;
+  }
   if (player.cdMode && player.cdMci) {
-    void (async () => {
-      const r = await api.cdMciPost(player.playing ? 'pause' : 'resume');
-      if (r.ok !== false) {
-        player.playing = !!r.playing;
-        player.current = r.positionMs / 1000;
-      }
-    })();
+    const target = cdMciWanted?.playing ?? player.playing;
+    queueCdMciPlayback(!target);
     return;
   }
   if (audio.paused) {
     audio.volume = 0;
     void audio
       .play()
-      .then(() => fadeTo(player.volume, 320))
-      .catch(() => toast(t('toast.playFailLocal')));
+      .then(() => {
+        if (!audio.paused) void fadeTo(player.volume, 320);
+      })
+      .catch((e: unknown) => {
+        if ((e as { name?: string } | undefined)?.name !== 'AbortError') toast(t('toast.playFailLocal'));
+      });
   } else {
-    void fadeTo(0, 200).then(() => audio.pause());
+    // 立即暂停（CD 缓冲流与普通音源一致）：不等待淡出，暂停点就是当前进度。
+    fadeToken++;
+    audio.pause();
+    audio.volume = player.volume;
+    player.current = audio.currentTime;
+    void api.saveState({ lastTitle: player.title, position: player.current });
   }
 }
 
@@ -443,6 +512,9 @@ export function togglePlay(): void {
  * 不看 player.playing 的缓存状态，直接停，避免状态没来得及更新时 MV 和音乐叠在一起。
  */
 export function stopAllPlayback(): void {
+  cdLoadSeq++;
+  cdMciWanted = null;
+  if (player.cdMode) player.loading = false;
   fadeToken++;
   try {
     audio.pause();
@@ -451,16 +523,16 @@ export function stopAllPlayback(): void {
     /* audio 尚未初始化时忽略 */
   }
   player.playing = false;
-  if (player.cdMode && player.cdMci) {
-    void api
-      .cdMciPost('pause')
-      .then((r) => {
-        if (r.ok !== false) {
-          player.playing = !!r.playing;
-          player.current = r.positionMs / 1000;
-        }
-      })
-      .catch(() => {});
+  if (player.cdMode) {
+    if (player.cdMci) {
+      queueCdMciPlayback(false);
+    } else {
+      // CD 正在起播但 cdMci 还没置位时，也要让可能在途的 MCI 在本次操作之后停掉。
+      void api.cdMciPost('stop').catch(() => {});
+    }
+  } else if (player.cdMci) {
+    player.cdMci = false;
+    void api.cdMciPost('stop').catch(() => {});
   }
 }
 
@@ -496,7 +568,10 @@ async function playResolvedOnline(title: string, res: BiliResolveResult): Promis
 
 /** 真正装载并播放一首歌（不改队列）：淡出旧歌 → 换源 → 淡入新歌 */
 async function startPlayback(title: string): Promise<void> {
-  if (player.cdMci) leaveCdMci();
+  cdLoadSeq++;
+  cdMciWanted = null;
+  cdReloadOnPlay = false;
+  if (player.cdMode || player.cdMci) await leaveCd();
   await fadeTo(0, 160);
   player.title = title;
   player.cdRecognized = false;
@@ -590,6 +665,10 @@ export async function playCdTrack(
   albumName = '',
 ): Promise<void> {
   if (!tracks.length || !tracks[index]) return;
+  if (player.cdDiscId && player.cdDiscId !== discId) {
+    cdMciBroken = false;
+    cdStreamBroken = false;
+  }
   player.cdDiscId = discId;
   player.cdTracks = tracks.map((tr) => ({
     track: tr.track,
@@ -619,15 +698,31 @@ function stopCdMciPolling(): void {
 async function pollCdMci(): Promise<void> {
   if (cdMciPolling) return;
   cdMciPolling = true;
+  const seq = cdLoadSeq;
   try {
     if (!player.cdMode || !player.cdMci) {
       stopCdMciPolling();
       return;
     }
     const s = await api.cdMciStatus();
-    if (!player.cdMode || !player.cdMci) return;
+    if (seq !== cdLoadSeq || !player.cdMode || !player.cdMci) return;
     if (!s.ok || !s.opened) {
+      // MCI helper 退出、光驱被拔出或状态查询持续失败时，不能留下一个“假装在播放”的界面。
+      // 本次会话标记 MCI 不可用，让自动模式按 libcdio 缓冲流 → WAV 的顺序接管。
+      const wasPlaying = player.playing;
       stopCdMciPolling();
+      cdMciWanted = null;
+      cdMciBroken = true;
+      player.cdMci = false;
+      player.playing = false;
+      if (wasPlaying) {
+        toast(t('cd.mciFallback'));
+        void playCdAt(player.qi);
+      } else {
+        // 暂停中 helper 退出：不要擅自从头出声。界面保持暂停，用户再次点播放时再装载回退音源。
+        cdReloadOnPlay = true;
+        toast(t('cd.mciStopped'));
+      }
       return;
     }
     if (s.durationMs > 0) player.duration = s.durationMs / 1000;
@@ -641,7 +736,7 @@ async function pollCdMci(): Promise<void> {
       }
     } else {
       cdEndLatch = false;
-      player.playing = !!s.playing;
+      if (!cdMciActionBusy && !cdMciWanted) player.playing = !!s.playing;
     }
   } finally {
     cdMciPolling = false;
@@ -651,28 +746,86 @@ async function pollCdMci(): Promise<void> {
 function startCdMciPolling(): void {
   stopCdMciPolling();
   cdEndLatch = false;
+  cdStreamId = '';
   cdMciTimer = window.setInterval(() => {
     void pollCdMci();
   }, 250);
   void pollCdMci();
 }
 
-/** 离开 CD（去放本地/在线歌）时停掉 MCI，别让两套播放器同时响 */
-function leaveCdMci(): void {
-  stopCdMciPolling();
-  cdEndLatch = false;
-  if (player.cdMci) void api.cdMciPost('stop');
-  player.cdMci = false;
+/**
+ * MCI 播放/暂停采用“最新目标状态”队列：
+ *   快速连点只保留最后一次意图；服务端本身也串行化控制命令。
+ * 切轨/离开 CD 后旧请求返回不会改写新会话状态。
+ */
+function queueCdMciPlayback(want: boolean): void {
+  if (!player.cdMode || !player.cdMci) return;
+  cdMciWanted = { playing: want, seq: cdLoadSeq };
+  player.playing = want;
+  if (cdMciActionBusy) return;
+  cdMciActionBusy = true;
+  void (async () => {
+    try {
+      for (;;) {
+        const request: { playing: boolean; seq: number } | null = cdMciWanted;
+        if (!request) break;
+        if (request.seq !== cdLoadSeq || !player.cdMode || !player.cdMci) {
+          if (cdMciWanted === request) cdMciWanted = null;
+          continue;
+        }
+        cdMciWanted = null;
+        const r = await api.cdMciPost(request.playing ? 'resume' : 'pause');
+        if (request.seq !== cdLoadSeq || !player.cdMode || !player.cdMci) continue;
+        if (r.ok !== false) {
+          player.playing = !!r.playing;
+          player.current = r.positionMs / 1000;
+        } else {
+          player.playing = !!r.playing;
+        }
+      }
+    } finally {
+      cdMciActionBusy = false;
+      if (cdMciWanted) {
+        const request: { playing: boolean; seq: number } | null = cdMciWanted;
+        cdMciWanted = null;
+        if (request.seq === cdLoadSeq && player.cdMode && player.cdMci) queueCdMciPlayback(request.playing);
+      }
+    }
+  })();
 }
 
-/** 按 CD 上下文索引装载一轨：按偏好走 MCI 直接播，或只播抓轨 WAV；MCI 失败时自动回退到 WAV */
+/** 离开 CD（切轨或去放本地/在线歌）时停掉 MCI、关闭缓冲流，别让两套播放器同时响。 */
+async function leaveCd(): Promise<void> {
+  stopCdMciPolling();
+  cdEndLatch = false;
+  cdStreamId = '';
+  cdMciWanted = null;
+  player.cdMci = false;
+  try {
+    // 无条件停止：MCI 正在起播时 cdMci 还没置位，只在播放中才停会漏掉在途请求。
+    await api.cdMciPost('stop');
+  } catch {
+    /* ignore */
+  }
+  await api.cdStreamClose();
+}
+
+/**
+ * 按 CD 上下文索引装载一轨：
+ *   自动模式：MCI 直读 > libcdio 缓冲流式 > 抓轨 WAV。
+ * MCI / 流式不可用时自动回退；WAV 是最后兜底，也可由用户单独选择。
+ */
 export async function playCdAt(index: number): Promise<void> {
   const tr = player.cdTracks[index];
   if (!tr || !player.cdDiscId) return;
+  const seq = ++cdLoadSeq;
+  cdMciWanted = null;
+  cdReloadOnPlay = false;
   await fadeTo(0, 160);
+  if (seq !== cdLoadSeq) return;
   audio.pause();
-  stopCdMciPolling();
-  cdEndLatch = false;
+  await leaveCd();
+  if (seq !== cdLoadSeq) return;
   player.qi = index;
   player.title = tr.title;
   player.cdRecognized = tr.recognized;
@@ -685,54 +838,109 @@ export async function playCdAt(index: number): Promise<void> {
   player.playing = false;
   player.loading = true;
   let started = false;
+  let cancelled = false;
   try {
-    const wantMci = cdPrefs.engine !== 'wav';
-    if (wantMci) {
-      const mci = await api.cdMciPost('play', { track: tr.track });
-      if (mci.ok) {
-        player.cdMci = true;
-        player.duration = mci.durationMs / 1000;
-        player.current = mci.positionMs / 1000;
-        player.playing = !!mci.playing;
-        player.loading = false;
-        startCdMciPolling();
-        started = true;
-      } else {
-        player.cdMci = false;
-        toast(t('cd.mciFallback'));
+    const engine = cdPrefs.engine;
+    if (engine === 'auto') {
+      if (!cdMciBroken) {
+        if (seq !== cdLoadSeq) return;
+        const mci = await api.cdMciPost('play', { track: tr.track });
+        if (seq !== cdLoadSeq) return;
+        if (mci.ok) {
+          player.cdMci = true;
+          player.duration = mci.durationMs / 1000;
+          player.current = mci.positionMs / 1000;
+          player.playing = !!mci.playing;
+          player.loading = false;
+          startCdMciPolling();
+          started = true;
+        } else {
+          cdMciBroken = true;
+          player.cdMci = false;
+          try {
+            await api.cdMciPost('stop');
+          } catch {
+            /* 让设备回到空闲，再试流式 */
+          }
+          if (seq !== cdLoadSeq) return;
+          toast(t('cd.mciFallback'));
+        }
+      }
+      if (!started && !cancelled && !cdStreamBroken) {
+        if (seq !== cdLoadSeq) return;
+        const stream = await api.cdStreamOpen(player.cdDiscId, tr.track);
+        if (seq !== cdLoadSeq) return;
+        if (stream.ok && stream.id) {
+          player.duration = stream.durationSec || 0;
+          cdStreamId = stream.id;
+          const streamUrl = api.cdStreamUrl(stream.id);
+          audio.src = streamUrl;
+          audio.volume = 0;
+          cdStreamStarting = true;
+          try {
+            await audio.play();
+            if (seq !== cdLoadSeq) {
+              if (String(audio.src) === streamUrl) audio.pause();
+              return;
+            }
+            void fadeTo(player.volume, 320);
+            started = true;
+          } catch (e) {
+            if ((e as { name?: string } | undefined)?.name === 'AbortError') cancelled = true;
+          } finally {
+            cdStreamStarting = false;
+          }
+        }
+        if (seq !== cdLoadSeq) return;
+        if (!started && !cancelled) {
+          cdStreamBroken = true;
+          cdStreamId = '';
+          await api.cdStreamClose();
+          if (seq !== cdLoadSeq) return;
+          toast(t('cd.streamFallback'));
+        }
       }
     }
-    if (!started) {
-      // 手动选 WAV 模式，或 MCI 不可用：确保 MCI 设备已停，再走本地 WAV。
+    if (!started && !cancelled) {
+      // 手动选 WAV，或流式/MCI 不可用：确保设备已停，再走本地 WAV。
+      if (seq !== cdLoadSeq) return;
       try {
         await api.cdMciPost('stop');
       } catch {
         /* ignore */
       }
+      if (seq !== cdLoadSeq) return;
       player.cdMci = false;
+      cdStreamId = '';
       if (!tr.cached) {
         toast(t('cd.ripping'));
         const r = await api.cdRip(tr.track);
+        if (seq !== cdLoadSeq) return;
         if (!r.ok) {
           toast(r.error ? `${t('cd.ripFail')}: ${r.error}` : t('cd.ripFail'));
           return;
         }
         tr.cached = true;
       }
-      audio.src = api.cdAudioUrl(player.cdDiscId, tr.track);
+      const wavUrl = api.cdAudioUrl(player.cdDiscId, tr.track);
+      audio.src = wavUrl;
       audio.volume = 0;
       try {
         await audio.play();
+        if (seq !== cdLoadSeq) {
+          if (String(audio.src) === wavUrl) audio.pause();
+          return;
+        }
         void fadeTo(player.volume, 320);
         started = true;
       } catch {
-        toast(t('cd.playFail'));
+        if (seq === cdLoadSeq) toast(t('cd.playFail'));
       }
     }
   } finally {
-    player.loading = false;
+    if (seq === cdLoadSeq) player.loading = false;
   }
-  if (started) await api.saveState({ lastTitle: tr.title, position: 0 });
+  if (started && seq === cdLoadSeq) await api.saveState({ lastTitle: tr.title, position: 0 });
 }
 
 /** 点播放队列里的歌：顺序规则切回队列 */

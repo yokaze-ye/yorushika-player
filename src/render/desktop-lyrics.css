@@ -1,97 +1,314 @@
 :root {
-  --ink: #111110;
-  --muted: #7c7970;
-  --paper: #e7e4dc;
-  --sheet: #f7f5f0;
   --serif: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Songti SC", "SimSun", "Noto Serif CJK SC", "Noto Serif CJK JP", serif;
   --sans: "Yu Gothic UI", "YuGothic", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Noto Sans CJK SC", "Noto Sans CJK JP", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Consolas", "Noto Sans Mono", monospace;
+  --dl-font: 42px;
+}
+:root:lang(ja) {
+  --serif: "Yu Mincho", "YuMincho", "Hiragino Mincho ProN", "Noto Serif CJK JP", "Noto Serif CJK SC", serif;
+  --sans: "Yu Gothic UI", "YuGothic", "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Noto Sans CJK JP", "Noto Sans CJK SC", system-ui, sans-serif;
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { width: 100%; height: 100%; background: transparent; overflow: hidden; }
-body { font-family: var(--sans); color: var(--ink); -webkit-font-smoothing: antialiased; }
+body { padding: 8px; font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
 
+/* 平时保持原版的透明墨色歌词；鼠标移入后展开成参考图的深色玻璃卡片。
+   顶层不再设为 drag，避免 Chromium 把鼠标事件吞掉导致面板出不来；只有顶部歌名区可拖动。 */
 .dl {
+  --ink: #111110;
+  --pending: rgba(17, 17, 16, 0.24);
+  --muted: #7c7970;
+  --dim: rgba(17, 17, 16, 0.36);
+  --accent: #edc5b2;
+  --text-shadow: 0 1px 2px rgba(247, 245, 240, 0.95), 0 0 12px rgba(247, 245, 240, 0.78);
   position: relative;
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 16px 64px 12px;
-  border-radius: 24px;
-  background: rgba(231, 228, 220, 0.97);
-  border: 1px solid rgba(17, 17, 16, 0.14);
-  box-shadow: 0 18px 48px -26px rgba(0, 0, 0, 0.5);
-  -webkit-app-region: drag;
+  padding: 8px 20px 8px;
+  border-radius: 22px;
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  -webkit-app-region: no-drag;
   user-select: none;
   overflow: hidden;
+  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
 }
-.dl-controls {
-  position: absolute;
-  top: 12px;
-  right: 14px;
+.dl.panel-open:not(.locked) {
+  --ink: #f6f2e9;
+  --pending: rgba(246, 242, 233, 0.24);
+  --muted: rgba(246, 242, 233, 0.66);
+  --dim: rgba(246, 242, 233, 0.38);
+  background: linear-gradient(180deg, rgba(27, 27, 25, 0.86), rgba(13, 13, 12, 0.92));
+  border-color: rgba(255, 255, 255, 0.11);
+  box-shadow: 0 18px 46px -20px rgba(0, 0, 0, 0.7), inset 0 1px rgba(255, 255, 255, 0.08);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+}
+/* 锁定后固定为透明歌词模块，鼠标穿透，不再有顶部面板。 */
+.dl.locked {
+  --ink: #f6f2e9;
+  --pending: rgba(246, 242, 233, 0.24);
+  --muted: rgba(246, 242, 233, 0.66);
+  --dim: rgba(246, 242, 233, 0.38);
+  --text-shadow: 0 2px 5px rgba(0, 0, 0, 0.72), 0 0 14px rgba(0, 0, 0, 0.55);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dl.locked .dl-head, .dl.locked .dl-tuning { display: none; }
+.dl.panel-open:not(.locked) { cursor: grab; }
+.dl.dragging { cursor: grabbing; }
+
+/* 参考图的顶部控制条：左侧歌名（可拖动），右侧上一首/播放/下一首/锁定/关闭。 */
+.dl-head {
+  flex: none;
+  height: 26px;
   display: flex;
-  gap: 6px;
-  -webkit-app-region: no-drag;
-  opacity: 0.55;
-  transition: opacity 0.18s ease;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-2px);
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s linear 0.16s;
 }
-.dl:hover .dl-controls { opacity: 1; }
-.dl.locked .dl-controls { display: none; }
-.dl-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
+.dl.panel-open:not(.locked) .dl-head {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: none;
+  transition: opacity 0.16s ease, transform 0.16s ease, visibility 0s linear 0s;
+}
+.dl-song {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--muted);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  -webkit-app-region: no-drag;
+}
+.dl-mark { flex: none; color: var(--accent); font-size: 13px; line-height: 1; }
+.dl-song-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dl-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  -webkit-app-region: no-drag;
+}
+.dl-actions button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
   display: grid;
   place-items: center;
-  border: 1px solid rgba(17, 17, 16, 0.18);
-  background: rgba(247, 245, 240, 0.72);
-  color: #3d3b36;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
   cursor: pointer;
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
-.dl-btn:hover { background: var(--ink); color: var(--sheet); border-color: var(--ink); }
-.dl-btn svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dl-actions button:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.dl-actions button:active { transform: scale(0.94); }
+.dl-actions button:focus-visible { outline: 2px solid rgba(237, 197, 178, 0.75); outline-offset: 1px; }
+.dl-actions svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#dl-prev svg, #dl-play svg, #dl-next svg { fill: currentColor; stroke: none; }
+.dl-actions .dl-play { width: 28px; height: 28px; margin: 0 2px; background: rgba(255, 255, 255, 0.1); }
+.dl-actions .dl-play:hover { background: rgba(255, 255, 255, 0.2); }
+.dl-play .dl-icon-pause { display: none; }
+.dl-play.is-playing .dl-icon-play { display: none; }
+.dl-play.is-playing .dl-icon-pause { display: block; }
+.dl-icon-locked { display: none; }
+.dl.locking .dl-icon-unlocked { display: none; }
+.dl.locking .dl-icon-locked { display: block; animation: lock-click 0.24s cubic-bezier(.2, 1.5, .4, 1) both; }
+.dl-actions .dl-study.is-active { color: #1b1b19; background: var(--accent); }
+.dl-actions .dl-study.is-active:hover { color: #1b1b19; background: #f5d7c7; }
+.dl-actions .dl-close:hover { background: rgba(255, 120, 100, 0.24); color: #ffd8cf; }
+.dl-sep { width: 1px; height: 12px; margin: 0 5px; background: rgba(255, 255, 255, 0.18); }
 
-.dl-current {
-  min-height: 46px;
-  max-width: 100%;
-  display: block;
-  font-family: var(--serif);
-  font-size: 32px;
-  font-weight: 700;
-  line-height: 1.35;
-  letter-spacing: 0.04em;
-  text-align: center;
-  white-space: nowrap;
+/* 悬停展开的细调行：播放顺序、歌词字号、音量；离开即收起。 */
+.dl-tuning {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  max-height: 0;
+  opacity: 0;
+  visibility: hidden;
   overflow: hidden;
-  text-overflow: ellipsis;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  transition: max-height 0.18s ease, opacity 0.16s ease, margin-top 0.18s ease, visibility 0s linear 0.18s;
 }
-.dl-current .kw { white-space: pre-wrap; }
-.dl-placeholder { font-weight: 500; font-size: 24px; letter-spacing: 0.12em; color: rgba(17, 17, 16, 0.3); }
-.dl-tr {
-  min-height: 22px;
-  max-width: 100%;
-  margin-top: 2px;
-  font-size: 15px;
-  line-height: 1.5;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-  text-align: center;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.dl-next {
-  min-height: 18px;
-  max-width: 100%;
+.dl.panel-open:not(.locked) .dl-tuning {
+  max-height: 30px;
   margin-top: 3px;
-  font-size: 13px;
-  line-height: 1.4;
-  color: rgba(17, 17, 16, 0.36);
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition: max-height 0.18s ease, opacity 0.16s ease, margin-top 0.18s ease, visibility 0s linear 0s;
+}
+.dl-mode {
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  border: 1px solid rgba(246, 242, 233, 0.15);
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 10.5px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease;
+}
+.dl-mode:hover { background: rgba(255, 255, 255, 0.1); }
+.dl-mode:focus-visible { outline: 2px solid rgba(237, 197, 178, 0.75); outline-offset: 1px; }
+.dl-mode svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dl-field {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1;
+}
+.dl-field-label { white-space: nowrap; }
+.dl-field svg { width: 13px; height: 13px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.dl-field input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  height: 18px;
+  margin: 0;
+  appearance: none;
+  -webkit-appearance: none;
+  background: transparent;
+  cursor: pointer;
+}
+.dl-field input[type="range"]::-webkit-slider-runnable-track { height: 2px; border-radius: 2px; background: rgba(246, 242, 233, 0.25); }
+.dl-field input[type="range"]::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -5px;
+  border-radius: 50%;
+  border: 2px solid #1b1b19;
+  background: #f6f2e9;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+  appearance: none;
+  -webkit-appearance: none;
+}
+.dl-field input[type="range"]:focus-visible { outline: none; }
+.dl-field input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 2px var(--accent); }
+.dl-field output {
+  min-width: 30px;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.dl-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.dl-current {
+  width: 100%;
+  font-family: var(--serif);
+  font-size: var(--dl-font);
+  font-weight: 600;
+  line-height: 1.32;
+  letter-spacing: 0.035em;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  color: var(--ink);
+  text-shadow: var(--text-shadow);
+  transition: text-shadow 0.22s ease, color 0.22s ease;
 }
+.dl.panel-open:not(.locked) .dl-current { text-shadow: 0 2px 14px rgba(0, 0, 0, 0.55); }
+.dl-placeholder { font-family: var(--serif); font-size: 20px; font-weight: 500; letter-spacing: 0.1em; color: var(--dim); }
+.dl-current ruby { ruby-position: over; }
+.dl-current rt {
+  font-family: var(--sans);
+  font-size: 0.42em;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--muted);
+}
+.dl-tr {
+  width: 100%;
+  font-size: clamp(12px, calc(var(--dl-font) * 0.44), 23px);
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: var(--text-shadow);
+  transition: text-shadow 0.22s ease, color 0.22s ease;
+}
+.dl-tr:empty { display: none; }
+.dl-next {
+  width: 100%;
+  font-family: var(--serif);
+  font-size: clamp(11px, calc(var(--dl-font) * 0.38), 19px);
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+  color: var(--dim);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-shadow: var(--text-shadow);
+}
+.dl-next:empty { display: none; }
+.dl.panel-open:not(.locked) .dl-tr,
+.dl.panel-open:not(.locked) .dl-next { text-shadow: none; }
+
+/* 逐字填色：保留原来的从左到右渐变扫色，未唱的字只留淡色。 */
+.dl-current .kw, .dl-tr .tw { white-space: pre-wrap; color: var(--ink); }
+.dl-current .kw[data-state="pending"], .dl-tr .tw[data-state="pending"] { color: var(--pending); }
+.dl-current .kw[data-state="now"], .dl-tr .tw[data-state="now"] {
+  color: transparent;
+  background-image: linear-gradient(90deg, var(--ink) var(--p, 0%), var(--pending) var(--p, 0%));
+  -webkit-background-clip: text;
+  background-clip: text;
+}
+
+@keyframes lock-click {
+  0% { transform: scale(1.05) rotate(0deg); opacity: 0.4; }
+  55% { transform: scale(0.82) rotate(-8deg); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes dl-lock-settle {
+  0% { transform: scale(1); opacity: 1; }
+  45% { transform: scale(0.975); opacity: 0.82; }
+  100% { transform: none; opacity: 1; }
+}
+.dl.locked .dl-body { animation: dl-lock-settle 0.36s ease both; }

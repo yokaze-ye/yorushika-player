@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import Cover from '../components/Cover.vue';
 import { t } from '../lib/i18n';
+import type { LyricLine } from '../lib/api';
 import { useNowPlayingScene } from '../composables/useNowPlayingScene';
 import {
   estimatePlaybackTime,
@@ -14,6 +15,7 @@ import {
   beginSeek,
   catalog,
   closeNowPlaying,
+  currentPlaybackPosition,
   endSeek,
   fmt,
   player,
@@ -30,7 +32,9 @@ import {
   resetLyricTiming,
   toggleStudy,
 } from '../lib/lyrics-state';
-import type { LyricWord } from '../../common/lyrics';
+import { advanceDesktopLyricsClick, desktopLyrics } from '../lib/desktop-lyrics';
+import { furiganaKaraokeWords, translationKaraokeWords, validKaraokeWords, type LyricWord } from '../../common/lyrics';
+import { paintWordSpans } from '../lib/wordKaraoke';
 
 const {
   sceneOn,
@@ -61,26 +65,38 @@ const sub = computed(() => (album.value ? album.value.title : t('player.single')
 /* ---------------- 歌词（状态来自全局 lyrics-state） ---------------- */
 const activeLine = ref(-1);
 const syncOpen = ref(false);
-const karaokeClock = ref(0);
+
+/** 当前句可用的真实词时间轴；时间不完整就为 null，回退为整行高亮。 */
+const activeWords = computed<LyricWord[] | null>(() => {
+  const i = activeLine.value;
+  const line = i >= 0 ? lines.value[i] : undefined;
+  if (!line) return null;
+  return validKaraokeWords(line, lines.value[i + 1]?.t, player.online ? undefined : player.duration);
+});
+
+/** 中文翻译的逐字时间只从上面同一句的日语 words 派生，不另找一份翻译时间轴。 */
+const activeTranslationWords = computed<LyricWord[] | null>(() => {
+  const i = activeLine.value;
+  const line = i >= 0 ? lines.value[i] : undefined;
+  if (!line) return null;
+  return translationKaraokeWords(line, lines.value[i + 1]?.t, player.online ? undefined : player.duration);
+});
+
+/** 学习模式也保留逐字：把当前句的注音分段映射到同一句真实词时间上。 */
+const activeFuriganaWords = computed<LyricWord[] | null>(() => {
+  const i = activeLine.value;
+  if (!study.value || i < 0) return null;
+  const line = lines.value[i];
+  const segs = furi.value[i];
+  if (!line || !segs?.length) return null;
+  return furiganaKaraokeWords(line, segs, lines.value[i + 1]?.t, player.online ? undefined : player.duration);
+});
 
 const offsetLabel = computed(() => formatOffset(timing.value.offset));
 const autoScaleLabel = computed(() => {
   const sc = timing.value.scale;
   return sc && Math.abs(sc - 1) >= 0.005 ? `×${sc.toFixed(4)}` : '';
 });
-
-function wordStyle(w: LyricWord): Record<string, string> {
-  const now = karaokeClock.value;
-  if (now >= w.e) return {};
-  if (now <= w.t) return { color: 'rgba(17,17,16,.28)' };
-  const p = Math.max(0, Math.min(1, (now - w.t) / Math.max(0.02, w.e - w.t))) * 100;
-  return {
-    color: 'transparent',
-    backgroundImage: `linear-gradient(to right, var(--ink) ${p}%, rgba(17,17,16,.28) ${p}%)`,
-    WebkitBackgroundClip: 'text',
-    backgroundClip: 'text',
-  };
-}
 
 watch(
   () => player.current,
@@ -95,10 +111,14 @@ function activeIndexAt(audioTime: number): number {
   return findActiveLyricIndex(lines.value, mapLyricTime(audioTime, timing.value));
 }
 
+function toggleDesktopLyrics(): void {
+  advanceDesktopLyricsClick();
+}
+
 watch(
   () => [player.current, timing.value, lines.value] as const,
-  ([current]) => {
-    const idx = activeIndexAt(current);
+  () => {
+    const idx = activeIndexAt(currentPlaybackPosition());
     if (idx !== activeLine.value) activeLine.value = idx;
   },
   { immediate: true },
@@ -155,13 +175,67 @@ const pct = computed(() => {
 
 /* 帧级歌词时钟：timeupdate 提供真实锚点，rAF 只做1.2秒以内的平滑外推，每次更新自动纠偏。 */
 let lyricFrame = 0;
+let lyricScrollFrame = 0;
+let lyricCenterFallback = 0;
 let anchorPosition = Number.NaN;
 let anchorAt = 0;
 let anchorPlaying = false;
+
+/* 逐字绘制只改当前句的 DOM，不把 60fps 的时钟写进响应式状态。 */
+let karaokeRoot: Element | null = null;
+let karaokeLine = -2;
+let karaokeLinesRef: LyricLine[] | null = null;
+let karaokeWordEls: HTMLElement[] = [];
+let karaokeWords: LyricWord[] | null = null;
+let karaokeTransEls: HTMLElement[] = [];
+let karaokeTransWords: LyricWord[] | null = null;
+let karaokeStudy = false;
+let karaokeFuriRef: unknown = null;
+
+function paintKaraokeLine(lyricTime: number): void {
+  const root = lyricsEl.value?.querySelector('.nline.on') ?? null;
+  const studyNow = study.value;
+  const furiRef = furi.value;
+  const hasRuby = studyNow && !!furiRef[activeLine.value]?.length;
+  const words = hasRuby ? activeFuriganaWords.value : activeWords.value;
+  const transWords = activeTranslationWords.value;
+  const detached =
+    (karaokeWordEls.length > 0 && !karaokeWordEls[0].isConnected) ||
+    (karaokeTransEls.length > 0 && !karaokeTransEls[0].isConnected);
+  // 学习模式会用 ruby 替换逐字 span；退出后 DOM 要到下一拍才恢复。
+  // 因此既检查节点是否已被替换，也在普通模式下发现 span 尚未就绪时持续重试，不能只跟响应式标志。
+  const domPendingJp = !!root && !!words && !karaokeWords;
+  const domPendingTr = !!root && !!transWords && !karaokeTransWords;
+  if (
+    root !== karaokeRoot ||
+    activeLine.value !== karaokeLine ||
+    lines.value !== karaokeLinesRef ||
+    studyNow !== karaokeStudy ||
+    furiRef !== karaokeFuriRef ||
+    detached ||
+    domPendingJp ||
+    domPendingTr
+  ) {
+    karaokeRoot = root;
+    karaokeLine = activeLine.value;
+    karaokeLinesRef = lines.value;
+    karaokeStudy = studyNow;
+    karaokeFuriRef = furiRef;
+    karaokeWordEls = root && words ? Array.from(root.querySelectorAll<HTMLElement>('.orig .kw')) : [];
+    karaokeWords = root && words && karaokeWordEls.length === words.length ? words : null;
+    karaokeTransEls = root && transWords ? Array.from(root.querySelectorAll<HTMLElement>('.tr .tw')) : [];
+    karaokeTransWords =
+      root && transWords && karaokeTransEls.length === transWords.length ? transWords : null;
+  }
+  if (karaokeWords) paintWordSpans(karaokeWordEls, karaokeWords, lyricTime);
+  if (karaokeTransWords) paintWordSpans(karaokeTransEls, karaokeTransWords, lyricTime);
+}
+
 function lyricTick(now: number): void {
   const playing = player.playing && !seeking.value;
-  if (anchorPosition !== player.current || anchorPlaying !== playing) {
-    anchorPosition = player.current;
+  const livePosition = currentPlaybackPosition();
+  if (anchorPosition !== livePosition || anchorPlaying !== playing) {
+    anchorPosition = livePosition;
     anchorAt = now;
     anchorPlaying = playing;
   }
@@ -169,9 +243,15 @@ function lyricTick(now: number): void {
     { position: anchorPosition, at: anchorAt, playing, rate: 1, duration: player.duration },
     now,
   );
-  karaokeClock.value = estimated;
   const idx = activeIndexAt(estimated);
-  if (idx !== activeLine.value) activeLine.value = idx;
+  if (idx !== activeLine.value) {
+    activeLine.value = idx;
+    // rAF 里直接排一次居中，不把保底完全押在 Vue watcher 的调度时机上。
+    if (idx >= 0) centerLineWhenReady(idx, centeredOnce ? 'smooth' : 'auto');
+  } else if (idx >= 0) {
+    // 当前句的 DOM 已就位时再逐字填色；换句的那一帧等 Vue 更新完成，下一帧自然补上。
+    paintKaraokeLine(mapLyricTime(estimated, timing.value));
+  }
   lyricFrame = window.requestAnimationFrame(lyricTick);
 }
 window.requestAnimationFrame(lyricTick);
@@ -179,49 +259,87 @@ window.requestAnimationFrame(lyricTick);
 onMounted(() => {
   enter();
   document.body.classList.add('is-nowplaying');
-  // 进入歌词页时只定位一次当前唱句（还没唱到第一句时不滚）。
-  void nextTick(() => positionOnOpenOnce());
+  // 进入歌词页时立即定位当前唱句；还没唱到第一句时由 activeLine 后续触发。
+  void nextTick(() => centerActiveLine('auto'));
 });
 
 onBeforeUnmount(() => {
   window.cancelAnimationFrame(lyricFrame);
+  window.cancelAnimationFrame(lyricScrollFrame);
+  if (lyricCenterFallback) window.clearTimeout(lyricCenterFallback);
   leave();
   document.body.classList.remove('is-nowplaying');
 });
 
-/* 当前唱到哪句：本句快离开视区时才平滑滚到中间（最初版本的跟随行为）。 */
-let initialPositionDone = false;
+/* 每一句正在播放的歌词都保持垂直居中：用实际布局位置计算，避开行缩放/字高变化带来的偏差。 */
+let centeredOnce = false;
 function scrollCurrentLine(idx: number, behavior: ScrollBehavior): void {
   const box = lyricsEl.value;
   if (idx < 0 || !box) return;
   const el = box.children[idx] as HTMLElement | undefined;
   if (!el) return;
+  const boxRect = box.getBoundingClientRect();
+  const elRect = el.getBoundingClientRect();
+  const elCenter = elRect.top - boxRect.top + box.scrollTop + elRect.height / 2;
   const maxTop = Math.max(0, box.scrollHeight - box.clientHeight);
-  const target = Math.max(0, Math.min(maxTop, el.offsetTop - (box.clientHeight - el.offsetHeight) / 2));
-  box.scrollTo({ top: target, behavior });
-}
-function positionOnOpenOnce(): void {
-  if (initialPositionDone || !lines.value.length) return;
-  initialPositionDone = true;
-  const idx = activeIndexAt(player.current);
-  if (idx >= 0) scrollCurrentLine(idx, 'auto');
-}
-// 歌词/时长异步就绪后补一次进入定位；若此时还没唱到第一句则放弃，之后不再自动定位。
-watch(() => lines.value.length, (n) => { if (n) void nextTick(() => positionOnOpenOnce()); });
-// 最初版本的跟随：当前句离开视区时才平滑滚动，不做手动滚动暂停/强制重定位。
-watch(activeLine, (idx) => {
-  if (idx < 0) return;
-  const box = lyricsEl.value;
-  if (!box) return;
-  const el = box.children[idx] as HTMLElement | undefined;
-  if (!el) return;
-  const top = el.offsetTop;
-  const bottom = top + el.offsetHeight;
-  const viewTop = box.scrollTop;
-  const viewBottom = viewTop + box.clientHeight;
-  if (top < viewTop + 80 || bottom > viewBottom - 80) {
-    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  const target = Math.max(0, Math.min(maxTop, elCenter - box.clientHeight / 2));
+  if (lyricScrollFrame) window.cancelAnimationFrame(lyricScrollFrame);
+  lyricScrollFrame = 0;
+  if (behavior === 'auto') {
+    box.scrollTop = target;
+    return;
   }
+  const from = box.scrollTop;
+  const distance = target - from;
+  if (Math.abs(distance) < 0.5) {
+    box.scrollTop = target;
+    return;
+  }
+  // 自管滚动动画，不依赖原生 smooth 是否被窗口/系统挂起；换句时直接从当前位置继续。
+  const startedAt = performance.now();
+  const duration = Math.min(460, Math.max(220, Math.abs(distance) * 0.9));
+  const step = (now: number): void => {
+    const p = Math.min(1, Math.max(0, (now - startedAt) / duration));
+    const eased = 1 - Math.pow(1 - p, 3);
+    box.scrollTop = from + distance * eased;
+    lyricScrollFrame = p < 1 ? window.requestAnimationFrame(step) : 0;
+  };
+  lyricScrollFrame = window.requestAnimationFrame(step);
+}
+function centerActiveLine(behavior: ScrollBehavior): void {
+  const idx = activeIndexAt(currentPlaybackPosition());
+  if (idx < 0) return;
+  scrollCurrentLine(idx, behavior);
+  centeredOnce = true;
+}
+/** 等 DOM 换句完成后再居中；动画结束后复核一次，防止窗口挂起或重排把当前句留在偏心位置。 */
+function centerLineWhenReady(idx: number, behavior: ScrollBehavior): void {
+  void nextTick(() => {
+    if (idx < 0 || !lyricsEl.value || activeLine.value !== idx) return;
+    scrollCurrentLine(idx, behavior);
+    centeredOnce = true;
+    if (lyricCenterFallback) window.clearTimeout(lyricCenterFallback);
+    lyricCenterFallback = window.setTimeout(() => {
+      lyricCenterFallback = 0;
+      const box = lyricsEl.value;
+      const el = box?.children[idx] as HTMLElement | undefined;
+      if (!box || !el || activeLine.value !== idx) return;
+      const b = box.getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const delta = Math.abs(r.top + r.height / 2 - (b.top + b.height / 2));
+      if (delta > 1.5) scrollCurrentLine(idx, 'auto');
+    }, 520);
+  });
+}
+// 打开时先无动画定位一次；之后每次换句、歌词/时间轴异步就绪或歌词容器挂载完成，都重新居中。
+watch([activeLine, lyricsEl, lines], ([idx]) => {
+  if (idx < 0) return;
+  centerLineWhenReady(idx, centeredOnce ? 'smooth' : 'auto');
+});
+watch([study, furi], () => {
+  if (!centeredOnce) return;
+  const idx = activeLine.value;
+  if (idx >= 0) void nextTick(() => scrollCurrentLine(idx, 'smooth'));
 });
 </script>
 
@@ -259,26 +377,48 @@ watch(activeLine, (idx) => {
       <div class="np-sub">{{ sub }}</div>
     </div>
 
-    <div ref="lyricsEl" class="np-lyrics" :class="{ study }">
+    <div ref="lyricsEl" class="np-lyrics" :class="{ study, 'has-lines': lines.length > 0 }">
       <div
         v-for="(l, i) in lines"
         :key="i"
         class="nline"
         :class="{ on: i === activeLine, next: study && i === activeLine + 1 }"
       >
-        <div class="orig">
+        <div
+          class="orig"
+          :class="{
+            'karaoke-line':
+              i === activeLine && (study && furi[i] ? activeFuriganaWords : activeWords),
+          }"
+        >
           <template v-if="study && furi[i]">
-            <template v-for="(seg, k) in furi[i]" :key="k">
-              <ruby v-if="seg.r">{{ seg.s }}<rt>{{ seg.r }}</rt></ruby>
-              <template v-else>{{ seg.s }}</template>
+            <template v-if="i === activeLine && activeFuriganaWords">
+              <template v-for="(seg, k) in furi[i]" :key="'k' + k">
+                <ruby v-if="seg.r && seg.s">
+                  <span class="kw" data-state="pending">{{ seg.s }}</span>
+                  <rt>{{ seg.r }}</rt>
+                </ruby>
+                <span v-else-if="seg.s" class="kw" data-state="pending">{{ seg.s }}</span>
+              </template>
+            </template>
+            <template v-else>
+              <template v-for="(seg, k) in furi[i]" :key="'s' + k">
+                <ruby v-if="seg.r && seg.s">{{ seg.s }}<rt>{{ seg.r }}</rt></ruby>
+                <template v-else-if="seg.s">{{ seg.s }}</template>
+              </template>
             </template>
           </template>
-          <template v-else-if="i === activeLine && l.words && l.words.length">
-            <span v-for="(w, k) in l.words" :key="k" class="kw" :style="wordStyle(w)">{{ w.text }}</span>
+          <template v-else-if="i === activeLine && activeWords">
+            <span v-for="(w, k) in activeWords" :key="k" class="kw" data-state="pending">{{ w.text }}</span>
           </template>
           <template v-else>{{ l.text }}</template>
         </div>
-        <div v-if="l.tr" class="tr">{{ l.tr }}</div>
+        <div v-if="l.tr" class="tr">
+          <template v-if="i === activeLine && activeTranslationWords">
+            <span v-for="(w, k) in activeTranslationWords" :key="k" class="tw" data-state="pending">{{ w.text }}</span>
+          </template>
+          <template v-else>{{ l.tr }}</template>
+        </div>
       </div>
       <div v-if="!lines.length" class="np-empty">{{ lyricsLoading ? t('np.loading') : t('np.empty') }}</div>
     </div>
@@ -334,6 +474,23 @@ watch(activeLine, (idx) => {
         @click="toggleStudy"
       >
         <svg><use href="#i-mic-note" /></svg>
+      </button>
+      <button
+        v-if="desktopLyrics.supported"
+        class="np-ctl np-word-btn"
+        :class="{ on: desktopLyrics.visible, locked: desktopLyrics.locked }"
+        :title="t('desktopLyrics.buttonTitle')"
+        :aria-label="t('desktopLyrics.buttonTitle')"
+        :aria-pressed="desktopLyrics.visible"
+        @click="toggleDesktopLyrics"
+      >
+        <span class="np-word-mark" aria-hidden="true">词</span>
+        <span v-if="desktopLyrics.locked" class="np-word-lock" aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <rect x="5.5" y="10" width="13" height="10" rx="2.5" />
+            <path d="M8.3 10V7.4a3.7 3.7 0 0 1 7.4 0V10" />
+          </svg>
+        </span>
       </button>
       <div class="np-vol" :class="{ open: volOpen }">
         <button class="np-ctl" :title="t('player.volume')" @click="volOpen = !volOpen">

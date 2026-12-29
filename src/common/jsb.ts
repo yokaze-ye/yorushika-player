@@ -29,11 +29,13 @@ export const JSB_CHANNELS = [
   'shell.openExternal',
   /** 退出应用 */
   'app.quit',
-  /** 桌面歌词：显示/隐藏、锁定（锁定后鼠标穿透）、当前状态、歌词/时间轴更新 */
+  /** 桌面歌词：显示/隐藏、锁定（锁定后鼠标穿透）、当前状态、歌词/时间轴更新、控制面板播放命令 */
   'desktopLyrics.setVisible',
   'desktopLyrics.setLocked',
   'desktopLyrics.state',
   'desktopLyrics.update',
+  'desktopLyrics.command',
+  'desktopLyrics.moveBy',
 ] as const;
 
 export type JsbChannel = (typeof JSB_CHANNELS)[number];
@@ -80,8 +82,12 @@ export interface YoruBridge {
   pathForFile(file: unknown): string;
   /** 订阅主进程全局媒体键（耳机/键盘上的播放、上一首、下一首等）；返回取消订阅函数 */
   onMediaKey(handler: (action: MediaKeyAction) => void): () => void;
+  /** Android 宿主：把曲名映射成应用内音频 URL；Electron 下不存在，走本地 HTTP 服务 */
+  audioUrl?(title: string): string;
   /** 桌面歌词窗口：订阅主进程转发的歌词与播放进度 */
   onDesktopLyrics?(handler: (payload: import('./desktop-lyrics').DesktopLyricsPayload) => void): () => void;
   /** 桌面歌词窗口/主窗口：订阅显示与锁定状态 */
   onDesktopLyricsState?(handler: (state: import('./desktop-lyrics').DesktopLyricsState) => void): () => void;
+  /** 主窗口：订阅桌面歌词控制面板发来的上一首/下一首/播放/顺序/音量命令 */
+  onDesktopLyricsCommand?(handler: (command: import('./desktop-lyrics').DesktopLyricsPlayerCommand) => void): () => void;
 }

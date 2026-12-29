@@ -8,7 +8,7 @@
  *   node tests/run.mjs --offline  只跑不访问外部网络的用例
  *   node tests/run.mjs --online   只跑依赖网络的 B 站 / 更新检查用例
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -21,6 +21,20 @@ const ARGS = process.argv.slice(2);
 const FILTER = ARGS.find((arg) => !arg.startsWith('--')) || '';
 const MODE = ARGS.includes('--offline') ? 'offline' : ARGS.includes('--online') ? 'online' : 'all';
 const APP_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version;
+
+/** 只结束随包的 CD MCI helper（排除执行清理命令的 PowerShell 自身）。 */
+function killMciHelperProcesses() {
+  execFileSync(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-Command',
+      "$self=$PID; Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'powershell.exe' -and $_.ProcessId -ne $self -and $_.CommandLine -like '*cd-mci-helper.ps1*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
+    ],
+    { stdio: 'ignore' },
+  );
+}
 
 /* ---------------- fixture ---------------- */
 
@@ -58,6 +72,12 @@ function writeSyntheticLyrics(dataDir) {
     { t: 0.2, x: '夜の風が吹く', tx: '夜风吹过' },
     { t: 0.8, x: '高架下、この詩を歌う', tx: '高架桥下，唱起这首诗' },
   ];
+  // 给第一句真实的词级时间轴；后面的句子保持逐行，用来验证「缺时间就回退整行」。
+  lines[0].words = [
+    { t: 0.2, e: 0.4, text: '夜の' },
+    { t: 0.4, e: 0.6, text: '風が' },
+    { t: 0.6, e: 0.8, text: '吹く' },
+  ];
   const variants = [
     { x: '疾うに過ぎた日々', tx: '早已逝去的日子' },
     { x: '静かな海を歩く', tx: '走过安静的海边' },
@@ -71,7 +91,7 @@ function writeSyntheticLyrics(dataDir) {
   fs.mkdirSync(path.join(dataDir, 'lyrics'), { recursive: true });
   fs.writeFileSync(
     path.join(dataDir, 'lyrics', '藍二乗.json'),
-    JSON.stringify({ ok: true, src: 'test-fixture', refDuration: 8, lines }),
+    JSON.stringify({ ok: true, src: 'test-fixture', refDuration: 8, wordsRevision: 3, lines }),
     'utf8',
   );
 }
@@ -108,6 +128,8 @@ function makeFixture() {
       ok: true,
       src: 'test',
       refDuration: 200,
+      wordsRevision: 3,
+      wordsCheckedAt: Date.now(),
       lines: [
         { t: 1, x: '一行目', tx: '第一行' },
         { t: 60, x: '二行目', tx: '第二行' },
@@ -164,6 +186,31 @@ class Cdp {
       await sleep(300);
     }
     if (!target) throw new Error('CDP 没有就绪（30s）');
+    const ws = new WebSocket(target.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', reject, { once: true });
+    });
+    const cdp = new Cdp(ws);
+    await cdp.send('Runtime.enable');
+    return cdp;
+  }
+
+  /** 连接指定页面的 target（例如桌面歌词窗口），而不是默认主窗口。 */
+  static async attach(urlPart, timeout = 15000) {
+    const deadline = Date.now() + timeout;
+    let target = null;
+    while (Date.now() < deadline) {
+      try {
+        const list = await fetch(`http://127.0.0.1:${PORT}/json/list`).then((r) => r.json());
+        target = list.find((t) => t.type === 'page' && String(t.url).includes(urlPart));
+        if (target) break;
+      } catch {
+        /* 还没起来 */
+      }
+      await sleep(200);
+    }
+    if (!target) throw new Error(`找不到页面 target：${urlPart}`);
     const ws = new WebSocket(target.webSocketDebuggerUrl);
     await new Promise((resolve, reject) => {
       ws.addEventListener('open', resolve, { once: true });
@@ -415,6 +462,103 @@ add('lyrics', '歌词：当前句放大加粗', async (cdp) => {
   assert(Number(fw) >= 700, '高亮行应加粗，实际 ' + fw);
 });
 
+add('lyrics', '逐字歌词：真实时间轴逐词填色，缺时间回退整行', async (cdp) => {
+  await cdp.eval(
+    `(async()=>{const y=window.__yoru;await y.playTrack('藍二乗',['藍二乗']);y.seekToTime(0.25);y.openNowPlaying();if(!y.audioInfo().paused)y.togglePlay()})()`,
+  );
+  await cdp.waitFor(`window.__yoru.audioInfo().paused===true`, '逐字用例暂停', 8000);
+  await cdp.eval(`window.__yoru.seekToTime(0.28)`);
+  await cdp.waitFor(`document.querySelectorAll('.nline.on .karaoke-line .kw').length===3`, '逐字歌词 spans');
+  const first = await cdp.waitFor(
+    `(()=>{const y=window.__yoru;if(!y.audioInfo().paused)return null;const t=y.audioInfo().time;if(t<0.22||t>=0.39)return null;const ks=[...document.querySelectorAll('.nline.on .karaoke-line .kw')];if(ks.length!==3)return null;const st=ks.map(e=>e.dataset.state);if(st.join(',')!=='now,pending,pending')return null;return {t,states:st,p:ks[0].style.getPropertyValue('--p'),bg:getComputedStyle(ks[0]).backgroundImage}})()`,
+    '第一词正在唱',
+    8000,
+  );
+  eq(first.states, ['now', 'pending', 'pending'], '当前词应为 now，其余待唱');
+  assert(first.bg.includes('linear-gradient'), '当前词应有从左到右的填色：' + first.bg);
+  assert(parseFloat(first.p) > 0 && parseFloat(first.p) < 100, '当前词填色进度应在 0..100%：' + first.p);
+
+  const cnFirst = await cdp.waitFor(
+    `(()=>{const ts=[...document.querySelectorAll('.nline.on .tr .tw')];if(ts.length!==4)return null;const st=ts.map(e=>e.dataset.state);if(st.join(',')!=='now,pending,pending,pending')return null;return {states:st,text:ts.map(e=>e.textContent).join(''),bg:getComputedStyle(ts[0]).backgroundImage,p:ts[0].style.getPropertyValue('--p')}})()`,
+    '中文第一字正在逐字唱',
+    8000,
+  );
+  eq(cnFirst.text, '夜风吹过', '中文翻译应逐字渲染');
+  eq(cnFirst.states, ['now', 'pending', 'pending', 'pending'], '中文应使用同一段日语时间轴逐字高亮');
+  assert(cnFirst.bg.includes('linear-gradient'), '中文当前字应有从左到右的填色：' + cnFirst.bg);
+  assert(parseFloat(cnFirst.p) > 0 && parseFloat(cnFirst.p) < 100, '中文填色进度应在 0..100%：' + cnFirst.p);
+
+  await cdp.eval(`window.__yoru.seekToTime(0.7)`);
+  const later = await cdp.waitFor(
+    `(()=>{const y=window.__yoru;if(!y.audioInfo().paused)return null;const t=y.audioInfo().time;if(t<0.62||t>=0.79)return null;const ks=[...document.querySelectorAll('.nline.on .karaoke-line .kw')];if(ks.length!==3)return null;const st=ks.map(e=>e.dataset.state);return st.join(',')==='done,done,now'?st:null})()`,
+    '前两词唱完、第三词正在唱',
+    8000,
+  );
+  eq(later, ['done', 'done', 'now'], '前两词应为 done，第三词应为 now');
+  const cnLater = await cdp.waitFor(
+    `(()=>{const ts=[...document.querySelectorAll('.nline.on .tr .tw')];if(ts.length!==4)return null;const st=ts.map(e=>e.dataset.state);return st.join(',')==='done,done,done,now'?st:null})()`,
+    '中文前 3 字唱完、末字正在唱',
+    8000,
+  );
+  eq(cnLater, ['done', 'done', 'done', 'now'], '中文应跟随同一句的进度');
+
+  // 学习模式切回普通歌词后，同一句的逐字填色必须恢复（DOM 被 ruby 替换过）。
+  await cdp.eval(`document.querySelector('.np-study').click()`);
+  await cdp.waitFor(
+    `document.querySelectorAll('.np-lyrics rt').length>0 && document.querySelectorAll('.nline.on .tr .tw').length===4`,
+    '学习模式 ruby（中文仍逐字）',
+  );
+  await cdp.eval(`document.querySelector('.np-study').click()`);
+  await cdp.waitFor(
+    `(()=>{const ks=[...document.querySelectorAll('.nline.on .karaoke-line .kw')];return ks.length===3&&ks[0].dataset.state==='done'&&ks[1].dataset.state==='done'&&ks[2].dataset.state==='now'})()`,
+    '退出学习模式后逐字填色恢复',
+    8000,
+  );
+
+  await cdp.eval(`window.__yoru.seekToTime(1.0)`);
+  await cdp.waitFor(
+    `(()=>{const y=window.__yoru;if(!y.audioInfo().paused)return false;const t=y.audioInfo().time;const on=document.querySelector('.nline.on');return t>=0.86&&t<1.4&&!!on&&!on.querySelector('.kw')&&!on.querySelector('.tw')&&on.innerText.includes('高架下')})()`,
+    '没有词级时间的下一句原句与翻译都回退为整行',
+    8000,
+  );
+});
+
+const centeredLyricsCase = async (cdp) => {
+  await cdp.eval(
+    `(async()=>{const y=window.__yoru;await y.playTrack('藍二乗',['藍二乗']);y.seekToTime(0.25);y.openNowPlaying();if(!y.audioInfo().paused)y.togglePlay()})()`,
+  );
+  await cdp.waitFor(
+    `window.__yoru.audioInfo().paused===true && window.__yoru.audioInfo().duration>7 && window.__yoru.playerInfo().title==='藍二乗'`,
+    '居中用例暂停且音频就绪',
+    10000,
+  );
+  const measure = `(()=>{const box=document.querySelector('.np-lyrics');const on=document.querySelector('.nline.on');if(!box||!on)return null;const b=box.getBoundingClientRect(),e=on.getBoundingClientRect();return {delta:Math.abs((e.top+e.height/2)-(b.top+b.height/2)),text:on.innerText,hasLines:box.classList.contains('has-lines')}})()`;
+  await cdp.eval(`window.__yoru.seekToTime(0.3)`);
+  const first = await cdp.waitFor(
+    `(()=>{const m=${measure};return m&&m.text.includes('夜の風が吹く')&&m.hasLines&&m.delta<14?m:null})()`,
+    '第一句滚到歌词区中间',
+    8000,
+  ).catch(async (e) => {
+    const diag = await cdp.eval(
+      `(()=>{const box=document.querySelector('.np-lyrics');const on=document.querySelector('.nline.on');const open=!!document.querySelector('.nowplay.open');const b=box?.getBoundingClientRect(),n=on?.getBoundingClientRect();return {open,hasBox:!!box,hasLines:box?.className,boxH:b?.height,on:on?.innerText?.slice(0,40),delta:b&&n?Math.abs((n.top+n.height/2)-(b.top+b.height/2)):null,scroll:box?{top:box.scrollTop,max:box.scrollHeight-box.clientHeight,offsetTop:on?.offsetTop,offsetH:on?.offsetHeight,behavior:getComputedStyle(box).scrollBehavior,transform:on?getComputedStyle(on).transform:''}:null,audio:window.__yoru.audioInfo(),player:window.__yoru.playerInfo(),view:document.querySelector('.view')?.className}})()`,
+    ).catch((err) => String(err));
+    throw new Error(`${e.message} · ${JSON.stringify(diag)}`);
+  });
+  assert(first.delta < 14, '第一句应在垂直中央：' + JSON.stringify(first));
+  await cdp.eval(`window.__yoru.seekToTime(1.0)`);
+  const second = await cdp.waitFor(
+    `(()=>{const m=${measure};return m&&m.text.includes('高架下')&&m.hasLines&&m.delta<14?m:null})()`,
+    '第二句滚到歌词区中间',
+    8000,
+  ).catch(async (e) => {
+    const diag = await cdp.eval(
+      `(()=>{const box=document.querySelector('.np-lyrics');const on=document.querySelector('.nline.on');const b=box?.getBoundingClientRect(),n=on?.getBoundingClientRect();return {open:!!document.querySelector('.nowplay.open'),hasBox:!!box,on:on?.innerText?.slice(0,50),delta:b&&n?Math.abs((n.top+n.height/2)-(b.top+b.height/2)):null,scroll:box?{top:box.scrollTop,max:box.scrollHeight-box.clientHeight,idx:[...box.children].indexOf(on),offsetTop:on?.offsetTop,offsetH:on?.offsetHeight}:null,audio:window.__yoru.audioInfo(),player:window.__yoru.playerInfo()}})()`,
+    ).catch((err) => String(err));
+    throw new Error(`${e.message} · ${JSON.stringify(diag)}`);
+  });
+  assert(second.delta < 14, '第二句应在垂直中央：' + JSON.stringify(second));
+};
+
 add('lyrics', '歌词：暂停时重新打开也立即定位当前句', async (cdp) => {
   await cdp.eval(`document.querySelector('.np-back')?.click()`);
   await sleep(200);
@@ -456,6 +600,11 @@ add('lyrics', '假名注音：切学习模式后汉字上方出现平假名', as
   assert(parseFloat(font) >= 25, '学习模式歌词应放大，实际 ' + font);
   // 下一句次强调：比普通句突出、比当前句弱
   await cdp.waitFor(`document.querySelectorAll('.np-lyrics.study .nline.next').length===1`, '下一句次强调');
+  // 透明度和缩放有 .5s 过渡；等过渡完成再读，避免抓到起始帧。
+  await cdp.waitFor(
+    `(()=>{const el=document.querySelector('.nline.next');return el&&Number(getComputedStyle(el).opacity)>0.55})()`,
+    '下一句次强调过渡完成',
+  );
   const nextStyle = await cdp.eval(
     `(()=>{const el=document.querySelector('.nline.next');const s=getComputedStyle(el);const o=getComputedStyle(el.querySelector('.orig'));return {opacity:s.opacity,transform:s.transform,weight:o.fontWeight}})()`,
   );
@@ -474,6 +623,346 @@ add('lyrics', '假名注音：切学习模式后汉字上方出现平假名', as
   assert(sung.includes('うた'), '詩 应标唱音 うた，实际 ' + sung);
   await cdp.eval(`document.querySelector('.np-study').click()`);
 });
+
+const desktopLyricsCase = async (cdp) => {
+  let lyricCdp;
+  try {
+    await cdp.eval(`window.yoru.call('desktopLyrics.setVisible', false)`);
+    await sleep(120);
+    await cdp.eval(
+      `(async()=>{const y=window.__yoru;await y.playTrack('藍二乗',['藍二乗','カトレア','言って。']);y.seekToTime(0.25);y.openNowPlaying();if(!y.audioInfo().paused)y.togglePlay()})()`,
+    );
+    await cdp.waitFor(`window.__yoru.audioInfo().paused===true && !!document.querySelector('.np-word-btn')`, '唱片页词按钮', 12000);
+    await cdp.eval(`window.__yoru.seekToTime(0.28)`);
+    const mark = await cdp.waitFor(
+      `(()=>{const b=document.querySelector('.np-word-btn');if(!b||b.offsetParent===null)return null;return {text:b.innerText.trim(),tag:b.querySelector('svg')?'svg':'text',label:b.getAttribute('aria-label')}})()`,
+      '词按钮可见',
+    );
+    eq(mark.text, '词', '桌面歌词按钮应只显示一个“词”字');
+    eq(mark.tag, 'text', '按钮应为文字而不是图标');
+    assert(!!mark.label, '按钮应有无障碍名称');
+    assert(
+      mark.label.includes('一次') && mark.label.includes('两次') && mark.label.includes('三次'),
+      '按钮提示应说明点击一次打开/点击两次锁定/点击三次关闭：' + mark.label,
+    );
+
+    // 单击：打开桌面歌词。
+    await cdp.eval(`document.querySelector('.np-word-btn').click()`);
+    await cdp.waitFor(`document.querySelector('.np-word-btn').classList.contains('on')`, '词按钮激活');
+    lyricCdp = await Cdp.attach('/desktop-lyrics.html');
+    try {
+      // 清掉浏览器存储并重载，确认初始字号来自服务端默认偏好，而不是桌面窗口的 localStorage。
+      await lyricCdp.eval(
+        `localStorage.removeItem('yorushika.desktopLyrics.fontSize');window.__dlFontReloadMarker=1;setTimeout(()=>location.reload(),50)`,
+      );
+      await lyricCdp.waitFor(
+        `!window.__dlFontReloadMarker && !!window.yoru && document.querySelectorAll('.dl-current .kw').length===3 && document.querySelectorAll('#dl-tr .tw').length===4`,
+        '桌面歌词清除浏览器存储后重载',
+        12000,
+      );
+      await lyricCdp.waitFor(
+        `document.querySelectorAll('.dl-current .kw').length===3 && document.querySelectorAll('#dl-tr .tw').length===4`,
+        '桌面歌词日语逐字 spans 与中文逐字 spans',
+      );
+    } catch (e) {
+      const page = await lyricCdp.eval(
+        `(()=>({url:location.href,hasBridge:!!window.yoru,current:document.getElementById('dl-current')?.innerText,classes:document.getElementById('dl-current')?.innerHTML,html:document.body.innerHTML.slice(0,700)}))()`,
+      ).catch((err) => String(err));
+      const main = await cdp.eval(
+        `(async()=>{const s=await window.yoru.call('desktopLyrics.state');return {state:s.data,audio:window.__yoru.audioInfo(),player:window.__yoru.playerInfo(),lines:document.querySelectorAll('.nline').length,on:document.querySelector('.nline.on')?.innerText||''}})()`,
+      ).catch((err) => String(err));
+      throw new Error(`${e.message} · 桌面=${JSON.stringify(page)} · 主窗口=${JSON.stringify(main)}`);
+    }
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await sleep(300);
+    const first = await lyricCdp.waitFor(
+      `(()=>{const ks=[...document.querySelectorAll('.dl-current .kw')];const ts=[...document.querySelectorAll('#dl-tr .tw')];if(ks.length!==3||ts.length!==4||ks[0].dataset.state!=='now'||ts[0].dataset.state!=='now')return null;const dl=document.getElementById('dl');const cur=document.getElementById('dl-current');const s=getComputedStyle(cur);const d=getComputedStyle(dl);const panel=getComputedStyle(document.getElementById('dl-panel'));if(d.backgroundColor!=='rgba(0, 0, 0, 0)')return null;return {text:cur.innerText.replace(/\\s+/g,''),states:ks.map(e=>e.dataset.state),p:ks[0].style.getPropertyValue('--p'),bg:getComputedStyle(ks[0]).backgroundImage,paper:d.backgroundColor,radius:d.borderRadius,font:s.fontFamily,size:parseFloat(s.fontSize),panelOpacity:panel.opacity,appRegion:d.getPropertyValue('-webkit-app-region'),tr:document.getElementById('dl-tr').innerText.trim(),trText:ts.map(e=>e.textContent).join(''),trStates:ts.map(e=>e.dataset.state),trBg:getComputedStyle(ts[0]).backgroundImage,trP:ts[0].style.getPropertyValue('--p')}})()`,
+      '桌面歌词第一词正在唱',
+      8000,
+    );
+    eq(first.text, '夜の風が吹く', '桌面歌词应显示当前句');
+    eq(first.states, ['now', 'pending', 'pending'], '桌面歌词应使用同一份真实逐字时间轴');
+    assert(first.bg.includes('linear-gradient'), '桌面歌词当前词应有填色渐变：' + first.bg);
+    assert(parseFloat(first.p) > 0 && parseFloat(first.p) < 100, '桌面歌词填色进度应在 0..100%：' + first.p);
+    assert(first.paper === 'rgba(0, 0, 0, 0)', '桌面歌词在未悬停时应为透明：' + first.paper);
+    assert(parseFloat(first.radius) >= 18, '桌面歌词应为简洁圆角小窗：' + first.radius);
+    assert(first.font.includes('Mincho'), '桌面歌词应沿用衬线字体：' + first.font);
+    assert(first.size >= 22 && first.size <= 52, '桌面歌词字号应在可调范围内：' + first.size);
+    eq(first.size, 42, '桌面歌词首次使用的初始字号应为 42');
+    const defaultFont = await lyricCdp.eval(
+      `(()=>{const i=document.getElementById('dl-size');const o=document.getElementById('dl-size-val');return {input:i.value,output:o.textContent}})()`,
+    );
+    eq(defaultFont, { input: '42', output: '42' }, '字号滑杆与数值都应显示 42');
+    const collapsedA11y = await lyricCdp.eval(
+      `(()=>{const head=document.querySelector('.dl-head');const tuning=document.querySelector('.dl-tuning');const play=document.getElementById('dl-play');play.focus();return {head:getComputedStyle(head).visibility,tuning:getComputedStyle(tuning).visibility,focused:document.activeElement===play}})()`,
+    );
+    eq(collapsedA11y, { head: 'hidden', tuning: 'hidden', focused: false }, '面板收起时隐藏控件不应进入键盘焦点');
+    assert(Number(first.panelOpacity) === 0, '控制面板默认隐藏，鼠标移入才出现');
+    assert(first.appRegion !== 'drag', '桌面歌词顶层不能整块设为拖动区，否则真实鼠标悬停事件会被 Chromium 吞掉');
+    eq(first.tr, '夜风吹过', '桌面歌词应显示翻译');
+    eq(first.trText, '夜风吹过', '桌面歌词中文应逐字渲染');
+    eq(first.trStates, ['now', 'pending', 'pending', 'pending'], '桌面歌词中文应复用日语同一段逐字时间轴');
+    assert(first.trBg.includes('linear-gradient'), '桌面歌词中文当前字应有渐变填色：' + first.trBg);
+    assert(parseFloat(first.trP) > 0 && parseFloat(first.trP) < 100, '桌面歌词中文填色进度应在 0..100%：' + first.trP);
+
+    // 未锁定悬停：按参考图展开顶部控制条和细调行，包含字号/上一首/下一首/播放暂停/播放顺序/音量/锁定。
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 200, y: 70 });
+    const hovered = await lyricCdp.waitFor(
+      `(()=>{const dl=document.getElementById('dl');const d=getComputedStyle(dl);const panel=getComputedStyle(document.getElementById('dl-panel'));const head=getComputedStyle(document.querySelector('.dl-head'));if(Number(panel.opacity)<0.95||Number(head.opacity)<0.95||!d.backgroundImage.includes('linear-gradient')||d.boxShadow==='none'||!dl.classList.contains('panel-open'))return null;const ids=['dl-prev','dl-play','dl-next','dl-study','dl-mode','dl-size','dl-volume','dl-lock','dl-close'];return {bg:d.backgroundImage,headOpacity:head.opacity,opacity:panel.opacity,panelOpen:dl.classList.contains('panel-open'),titleRegion:getComputedStyle(document.querySelector('.dl-song')).getPropertyValue('-webkit-app-region'),rootRegion:d.getPropertyValue('-webkit-app-region'),lockOpen:getComputedStyle(document.querySelector('.dl-icon-unlocked')).display,lockClosed:getComputedStyle(document.querySelector('.dl-icon-locked')).display,controls:ids.filter(id=>!!document.getElementById(id)).length,size:parseFloat(getComputedStyle(document.getElementById('dl-current')).fontSize)}})()`,
+      '鼠标移入后深色玻璃面板与顶部控制条出现',
+    );
+    assert(hovered.bg.includes('linear-gradient'), '鼠标移入后应出现参考图的深色玻璃底：' + hovered.bg);
+    assert(Number(hovered.headOpacity) >= 0.95, '顶部歌名与播放控制条应显示：' + hovered.headOpacity);
+    assert(Number(hovered.opacity) >= 0.95, '鼠标移入后控制面板应可见：' + hovered.opacity);
+    eq(
+      await lyricCdp.eval(
+        `({head:getComputedStyle(document.querySelector('.dl-head')).visibility,tuning:getComputedStyle(document.querySelector('.dl-tuning')).visibility})`,
+      ),
+      { head: 'visible', tuning: 'visible' },
+      '鼠标移入后控制面板恢复可见并可聚焦',
+    );
+    assert(hovered.panelOpen, '真实鼠标移动事件应展开面板（不能只靠会被拖动区吞掉的 CSS :hover）');
+    eq(hovered.rootRegion, 'no-drag', '整块面板使用自定义拖动，不依赖会吞事件的 app-region');
+    eq(hovered.titleRegion, 'no-drag', '歌名区域也不使用原生 drag，交由自定义 IPC 拖动');
+    eq(hovered.controls, 9, '控制面板应包含字号/上一首/下一首/平假名标注/播放暂停/播放顺序/音量/锁定/隐藏');
+    assert(hovered.lockOpen !== 'none' && hovered.lockClosed === 'none', '未锁定时应显示开锁图标，闭锁图标隐藏');
+
+    // 整块面板自定义拖动：从歌词空白处按住移动，窗口位置应发生变化。
+    const posBefore = await lyricCdp.eval(`({x:window.screenX,y:window.screenY})`);
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 120 });
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 300, y: 120, button: 'left', clickCount: 1 });
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 326, y: 132, button: 'left', buttons: 1 });
+    await sleep(250);
+    const posAfter = await lyricCdp.eval(`({x:window.screenX,y:window.screenY})`);
+    assert(posAfter.x !== posBefore.x || posAfter.y !== posBefore.y, '拖动画布应移动桌面歌词窗口：' + JSON.stringify({ posBefore, posAfter }));
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 120, button: 'left', buttons: 1 });
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 120, button: 'left', clickCount: 1 });
+    await sleep(120);
+
+    // 字号：从默认 42 调到 44，实际改变歌词大小，并写入服务端偏好（随机端口下仍可跨启动保留）。
+    await lyricCdp.eval(
+      `(()=>{const i=document.getElementById('dl-size');i.value='44';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+    );
+    const fontChanged = await lyricCdp.waitFor(
+      `(()=>{const s=parseFloat(getComputedStyle(document.getElementById('dl-current')).fontSize);const v=document.getElementById('dl-size-val').textContent;return Math.abs(s-44)<0.1&&v==='44'?{s,v}:null})()`,
+      '控制面板调大歌词字号并记住',
+      5000,
+    );
+    eq([fontChanged.s, fontChanged.v], [44, '44'], '字号调节生效');
+    await cdp.waitFor(
+      `fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json()).then(p=>p.desktopLyricsFontSize===44)`,
+      '字号 44 写入服务端偏好',
+      5000,
+    );
+    await lyricCdp.eval(
+      `localStorage.clear();window.__dlFontPersistReloadMarker=1;setTimeout(()=>location.reload(),50)`,
+    );
+    await lyricCdp.waitFor(
+      `!window.__dlFontPersistReloadMarker && !!window.yoru && document.querySelectorAll('.dl-current .kw').length===3 && Math.abs(parseFloat(getComputedStyle(document.getElementById('dl-current')).fontSize)-44)<0.1`,
+      '清除浏览器存储并重载后仍从服务端恢复 44 号字',
+      12000,
+    );
+
+    // 音量：滑杆同步到主播放器（状态仍只在主渲染层持有一份）。
+    await lyricCdp.eval(
+      `(()=>{const i=document.getElementById('dl-volume');i.value='62';i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))})()`,
+    );
+    const volumeChanged = await cdp.waitFor(
+      `Math.abs(window.__yoru.playerInfo().volume-0.62)<0.011?window.__yoru.playerInfo().volume:null`,
+      '控制面板调节主音量',
+      5000,
+    );
+    assert(Math.abs(volumeChanged - 0.62) < 0.011, '桌面面板音量应写入主播放器：' + volumeChanged);
+    await lyricCdp.waitFor(
+      `document.getElementById('dl-volume').value==='62' && document.getElementById('dl-volume-val').textContent==='62%'`,
+      '音量滑杆回显',
+      5000,
+    );
+
+    // 播放 / 暂停。
+    await lyricCdp.eval(`document.getElementById('dl-play').click()`);
+    await cdp.waitFor(
+      `window.__yoru.playerInfo().playing===true && window.__yoru.audioInfo().paused===false`,
+      '控制面板播放',
+      8000,
+    );
+    await lyricCdp.waitFor(
+      `document.getElementById('dl-play').classList.contains('is-playing') && document.getElementById('dl-play').title==='暂停'`,
+      '播放按钮变为暂停',
+      5000,
+    );
+    await lyricCdp.eval(`document.getElementById('dl-play').click()`);
+    await cdp.waitFor(
+      `window.__yoru.playerInfo().playing===false && window.__yoru.audioInfo().paused===true`,
+      '控制面板暂停',
+      8000,
+    );
+    await lyricCdp.waitFor(
+      `!document.getElementById('dl-play').classList.contains('is-playing') && document.getElementById('dl-play').title==='播放'`,
+      '暂停按钮恢复为播放',
+      5000,
+    );
+
+    // 下一首 / 上一首。
+    await lyricCdp.eval(`document.getElementById('dl-next').click()`);
+    await cdp.waitFor(
+      `window.__yoru.playerInfo().title==='カトレア' && window.__yoru.playerInfo().playing===true`,
+      '控制面板下一首',
+      12000,
+    );
+    await lyricCdp.eval(`document.getElementById('dl-prev').click()`);
+    await cdp.waitFor(
+      `window.__yoru.playerInfo().title==='藍二乗' && window.__yoru.playerInfo().playing===true`,
+      '控制面板上一首',
+      12000,
+    );
+    await cdp.eval(`(()=>{const y=window.__yoru;if(!y.audioInfo().paused)y.togglePlay()})()`);
+    await cdp.waitFor(`window.__yoru.audioInfo().paused===true`, '切回《藍二乗》后暂停', 8000);
+    await cdp.eval(`window.__yoru.seekToTime(0.28)`);
+    await lyricCdp.waitFor(`document.querySelectorAll('.dl-current .kw').length===3`, '切歌后重新显示逐字歌词', 8000);
+
+    // 播放顺序：顺序 / 随机 / 单曲循环，并同步按钮文字。
+    const modeBefore = await cdp.eval(`window.__yoru.playerInfo().mode`);
+    const modeAfter = (modeBefore + 1) % 3;
+    const modeNames = ['顺序播放', '随机播放', '单曲循环'];
+    await lyricCdp.eval(`document.getElementById('dl-mode').click()`);
+    await cdp.waitFor(`window.__yoru.playerInfo().mode===${modeAfter}`, '控制面板切换播放顺序', 5000);
+    await lyricCdp.waitFor(
+      `document.getElementById('dl-mode-label').textContent===${JSON.stringify(modeNames[modeAfter])}`,
+      '播放顺序按钮显示新模式',
+      5000,
+    );
+
+    // 平假名标注：唱片页开着学习模式时桌面歌词也显示 ruby；桌面按钮可反向切换唱片页。
+    const studyBefore = await cdp.eval(`document.querySelector('.np-study').classList.contains('on')`);
+    await lyricCdp.eval(`document.getElementById('dl-study').click()`);
+    await cdp.waitFor(
+      `document.querySelector('.np-study').classList.contains('on') === ${!studyBefore}`,
+      '桌面平假名按钮同步唱片页学习模式',
+      8000,
+    );
+    await lyricCdp.waitFor(
+      `document.getElementById('dl-study').classList.contains('is-active') === ${!studyBefore}`,
+      '桌面平假名按钮激活状态',
+      8000,
+    );
+    if (!studyBefore) {
+      await lyricCdp.waitFor(
+        `document.querySelectorAll('.dl-current rt').length>0 && document.querySelectorAll('.dl-current .kw[data-state]').length>0 && document.querySelector('.dl-study').classList.contains('is-active')`,
+        '桌面歌词显示平假名标注且仍逐字填色',
+        8000,
+      );
+      await cdp.waitFor(
+        `document.querySelectorAll('.nline.on .orig .kw[data-state]').length>0 && document.querySelector('.np-study').classList.contains('on')`,
+        '唱片页平假名模式也保持逐字填色',
+        8000,
+      );
+    }
+    await lyricCdp.eval(`document.getElementById('dl-study').click()`);
+    await cdp.waitFor(
+      `document.querySelector('.np-study').classList.contains('on') === ${studyBefore}`,
+      '桌面平假名按钮切回唱片页状态',
+      8000,
+    );
+    await lyricCdp.waitFor(
+      `document.getElementById('dl-study').classList.contains('is-active') === ${studyBefore}`,
+      '桌面平假名按钮恢复未激活',
+      8000,
+    );
+    if (!studyBefore) {
+      await lyricCdp.waitFor(`document.querySelectorAll('.dl-current .kw').length===3`, '退出平假名后恢复逐字', 8000);
+    }
+
+    // 鼠标移走后必须收起面板，即使刚才点过按钮仍保留焦点。
+    await lyricCdp.eval(`document.getElementById('dl-mode').focus()`);
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 2, y: 2 });
+    await lyricCdp.waitFor(
+      `!document.getElementById('dl').classList.contains('panel-open') && Number(getComputedStyle(document.getElementById('dl-panel')).opacity)<0.05`,
+      '鼠标移开后控制面板收起（即使按钮仍有焦点）',
+      5000,
+    );
+
+    // 面板里的锁定：锁定后保持歌词、透明且鼠标穿透，面板无法再调出。
+    await lyricCdp.eval(`document.getElementById('dl-lock').click()`);
+    const locked = await cdp.waitFor(
+      `(async()=>{const r=await window.yoru.call('desktopLyrics.state');return r.ok&&r.data.visible&&r.data.locked?r.data:null})()`,
+      '面板锁定桌面歌词',
+      8000,
+    );
+    eq([locked.visible, locked.locked], [true, true], '面板锁定后的主进程状态');
+    await lyricCdp.waitFor(
+      `document.getElementById('dl').classList.contains('locked') && getComputedStyle(document.getElementById('dl-panel')).display==='none'`,
+      '面板锁定后隐藏控制面板',
+    );
+    await cdp.waitFor(`document.querySelector('.np-word-btn').classList.contains('locked')`, '主窗口按钮显示锁定');
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 200, y: 70 });
+    await sleep(350);
+    const lockedView = await lyricCdp.eval(
+      `(()=>{const d=getComputedStyle(document.getElementById('dl'));const p=getComputedStyle(document.getElementById('dl-panel'));return {panelDisplay:p.display,panelOpacity:p.opacity,paper:d.backgroundColor,kw:document.querySelectorAll('.dl-current .kw').length,font:parseFloat(getComputedStyle(document.getElementById('dl-current')).fontSize),animation:getComputedStyle(document.querySelector('.dl-body')).animationName}})()`,
+    );
+    eq(lockedView.panelDisplay, 'none', '锁定后再次悬停也不能调出面板');
+    eq(Number(lockedView.panelOpacity), 0, '锁定后控制面板保持不可见');
+    assert(lockedView.kw === 3, '锁定后的固定歌词模块仍在');
+    assert(lockedView.paper === 'rgba(0, 0, 0, 0)', '锁定后保持透明歌词：' + lockedView.paper);
+    assert(lockedView.font === 44, '锁定后沿用所调字号：' + lockedView.font);
+    assert(lockedView.animation.includes('dl-lock-settle'), '锁定应用时应播放收敛动效：' + lockedView.animation);
+
+    // 设置页/快捷键共用解锁通道恢复后，面板仍可再次悬停调出。
+    const unlocked = await cdp.eval(`window.yoru.call('desktopLyrics.setLocked', false).then(r=>r.data)`);
+    eq([unlocked.visible, unlocked.locked], [true, false], '解锁状态');
+    await lyricCdp.waitFor(`!document.getElementById('dl').classList.contains('locked')`, '桌面歌词解锁');
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 200, y: 70 });
+    await lyricCdp.waitFor(
+      `Number(getComputedStyle(document.getElementById('dl-panel')).opacity)>=0.95`,
+      '解锁后悬停控制面板恢复',
+      5000,
+    );
+
+    // 桌面歌词的显示/锁定都在主按钮和控制条上；设置页里的整行桌面歌词入口全部移除。
+    await cdp.eval(`document.querySelector('.gear').click()`);
+    await cdp.waitFor(`document.querySelector('.settings')?.className.includes('open')`, '设置面板');
+    const prefRows = await cdp.eval(
+      `(()=>{const rows=[...document.querySelectorAll('.desktop-lyrics-pref')];return {count:rows.length,heads:rows.map(r=>r.querySelector('b')?.textContent.trim()||''),text:rows.map(r=>r.innerText)}})()`,
+    );
+    eq(prefRows.count, 0, '设置页不应再出现桌面歌词显示开关/锁定行');
+    eq(prefRows.heads, [], '设置页不再有“桌面歌词”或“锁定桌面歌词”行');
+    await cdp.eval(`document.querySelector('.settings .ctl').click()`);
+    await sleep(200);
+
+    // 累计点击：先回到隐藏态；三次点击之间刻意间隔超过旧的 700ms 窗口，仍应依次打开→锁定→关闭。
+    await cdp.eval(`window.yoru.call('desktopLyrics.setVisible', false)`);
+    await cdp.waitFor(`!document.querySelector('.np-word-btn').classList.contains('on')`, '重置桌面歌词为隐藏态', 5000);
+    await lyricCdp.waitFor(`!document.getElementById('dl').classList.contains('locked')`, '重置为未锁定');
+    await sleep(900);
+    await cdp.eval(`document.querySelector('.np-word-btn').click()`);
+    const click1 = await cdp.waitFor(
+      `(async()=>{const r=await window.yoru.call('desktopLyrics.state');return r.ok&&r.data.visible&&!r.data.locked?r.data:null})()`,
+      '累计第 1 次点击：打开桌面歌词',
+      8000,
+    );
+    eq([click1.visible, click1.locked], [true, false], '第一次点击只打开');
+    await cdp.waitFor(`!!document.querySelector('.np-word-btn .np-word-lock') === false`, '第一次点击不显示锁标');
+    await sleep(900);
+    await cdp.eval(`document.querySelector('.np-word-btn').click()`);
+    const click2 = await cdp.waitFor(
+      `(async()=>{const r=await window.yoru.call('desktopLyrics.state');return r.ok&&r.data.visible&&r.data.locked?r.data:null})()`,
+      '累计第 2 次点击（超过 700ms 后）：锁定桌面歌词',
+      8000,
+    );
+    eq([click2.visible, click2.locked], [true, true], '第二次点击锁定');
+    await cdp.waitFor(`!!document.querySelector('.np-word-btn .np-word-lock')`, '第二次点击后词按钮出现锁标', 5000);
+    await lyricCdp.waitFor(`document.getElementById('dl').classList.contains('locked')`, '桌面歌词进入锁定样式');
+    await sleep(900);
+    await cdp.eval(`document.querySelector('.np-word-btn').click()`);
+    await cdp.waitFor(`!document.querySelector('.np-word-btn').classList.contains('on')`, '累计第 3 次点击（超过 700ms 后）：关闭桌面歌词', 10000);
+    await cdp.waitFor(`!document.querySelector('.np-word-btn .np-word-lock')`, '关闭后锁标收起');
+    const hidden = await cdp.eval(`window.yoru.call('desktopLyrics.state').then(r=>r.data)`);
+    eq([hidden.visible, hidden.locked], [false, false], '隐藏后的状态');
+  } finally {
+    await cdp.eval(`window.yoru.call('desktopLyrics.setVisible', false)`).catch(() => {});
+    lyricCdp?.close();
+  }
+};
 
 add('eggs', '藍二乗：墨迹彩蛋 + 标题栏转天空蓝', async (cdp) => {
   const cls = await cdp.waitFor(
@@ -497,6 +986,7 @@ add('eggs', '春泥棒：3:32 樱花彩蛋（8 秒）+ 标题栏转樱花粉', a
   await sleep(900);
   await cdp.eval(`window.__yoru.seekToTime(213)`);
   await cdp.waitFor(`document.querySelectorAll('.petal').length>10`, '樱花瓣');
+  const sakuraStartedAt = Date.now();
   await sleep(1200);
   const sky = await cdp.eval(`document.querySelector('.np-sakura-sky').className`);
   assert(sky.includes('show'), '樱花天空层应显示：' + sky);
@@ -512,8 +1002,8 @@ add('eggs', '春泥棒：3:32 樱花彩蛋（8 秒）+ 标题栏转樱花粉', a
       const rgb = await cdp.eval(rgbOf('.titlebar'));
       throw new Error('标题栏应为樱花粉 #F7A6C4，实际 ' + JSON.stringify(rgb));
     });
-  // 8 秒时花瓣还在飘（不硬切）；之后每片自然落完、淡出，粉色背景保留
-  await sleep(6800);
+  // 8 秒时花瓣还在飘（不硬切）；按彩蛋实际触发起计时，避免等待标题栏变色把检查推迟到清理之后。
+  await sleep(Math.max(0, 7800 - (Date.now() - sakuraStartedAt)));
   const during = await cdp.eval(`document.querySelectorAll('.petal').length`);
   assert(during > 0, '8 秒时花瓣应还在飘，实际 ' + during);
   await cdp.waitFor(`document.querySelectorAll('.petal').length===0`, '花瓣自然落完', 9000);
@@ -554,19 +1044,44 @@ add('live', 'LIVE：5 场、时间码、点歌空降到对应时间', async (cdp
   assert(credit.includes('播放量'), '应有播放量提示，实际 ' + credit);
 });
 
-add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并播放', async (cdp) => {
+add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并用自动模式（优先 MCI）播放', async (cdp) => {
   await cdp.waitFor(`document.querySelectorAll('.nav-item').length >= 7`, '导航渲染');
   await cdp.eval(`[...document.querySelectorAll('.nav-item')].find(b=>b.innerText.trim()==='CD').click()`);
   await cdp.waitFor(`!!document.querySelector('.cd-page')`, 'CD 页面');
   await cdp.waitFor(`!!document.querySelector('.cd-info, .cd-empty')`, 'CD 状态', 25000);
   eq(
-    await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="mci"] .cd-engine-rec')?.innerText || ''`),
+    await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="auto"] .cd-engine-rec')?.innerText || ''`),
     '推荐',
-    'MCI 按钮旁边应有推荐小字',
+    '自动按钮旁边应有推荐小字',
   );
+  const legacyPrefs = await cdp.eval(`fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json())`);
+  eq(legacyPrefs.cdEngine, 'auto', '旧版 CD 播放偏好应自动迁移到自动模式');
+  eq(legacyPrefs.cdEngineManual, false, '自动迁移不应伪装成用户手动选择');
+  eq(
+    await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="auto"]')?.classList.contains('active') || false`),
+    true,
+    '首次打开发版应默认选中自动模式',
+  );
+  eq(
+    await cdp.eval(`document.querySelectorAll('.cd-engine-btn').length`),
+    2,
+    '播放方式只保留自动与抓轨 WAV 两个按钮',
+  );
+  eq(await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="stream"]') === null`), true, '不再提供手动缓冲流式按钮');
+  eq(await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="mci"]') === null`), true, '不再提供手动 MCI 按钮');
   const st = await cdp.eval(`(async()=>{const b=window.yoru.apiBase;return await fetch(b+'/api/cd/status').then(r=>r.json())})()`);
   assert(st && st.ok === true, 'CD 状态接口应返回 ok：' + JSON.stringify(st).slice(0, 200));
   if (!st.disc) {
+    const streamIdle = await cdp.eval(
+      `(async()=>{const b=window.yoru.apiBase;const s=await fetch(b+'/api/cd/stream/status').then(r=>r.json());const code=await fetch(b+'/api/cd-stream?id=missing').then(r=>r.status);return {s,code}})()`,
+    );
+    eq(streamIdle.s.ok, true, '无光盘时 CD 流状态接口应可用');
+    eq(streamIdle.s.open, false, '无光盘时不应存在 CD 流会话');
+    eq(streamIdle.code, 404, '不存在的 CD 流会话应返回 404');
+    const openNoDisc = await cdp.eval(
+      `(async()=>{const b=window.yoru.apiBase;return await fetch(b+'/api/cd/stream/open',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({discId:'',track:1})}).then(r=>r.json())})()`,
+    );
+    eq(openNoDisc.ok, false, '无光盘时打开 CD 流会话应明确失败而不是抛出未处理异常');
     console.log('  (此机器当前无光盘，跳过抓轨)');
     return;
   }
@@ -605,8 +1120,12 @@ add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并播放', a
     15000,
   );
   await cdp.eval(`document.querySelector('.cd-track[data-track="${shortest.track}"] .cd-name').click()`);
-  await cdp.waitFor(`window.__yoru.playerInfo().cdMci === true`, 'MCI 系统播放 CD', 30000);
-  await cdp.waitFor(`window.__yoru.playerInfo().current > 0.2`, 'MCI 播放进度', 20000);
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().cdMode === true && window.__yoru.playerInfo().cdMci === true`,
+    'CD 自动模式优先由 MCI 起播',
+    30000,
+  );
+  await cdp.waitFor(`window.__yoru.playerInfo().current > 0.2 && window.__yoru.playerInfo().playing === true`, 'MCI 播放进度', 20000);
   const inf = await cdp.eval(`window.__yoru.playerInfo()`);
   eq(inf.contextLength, st.disc.tracks.length, 'CD 应把整张盘装进播放上下文');
   eq(inf.qi, st.disc.tracks.findIndex((x) => x.track === shortest.track), '当前索引应指向点到的那轨');
@@ -615,7 +1134,7 @@ add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并播放', a
   }
   assert(
     inf.duration > shortest.duration - 2 && inf.duration < shortest.duration + 2,
-    'CD MCI 时长应匹配 TOC：' + JSON.stringify({ d: inf.duration, want: shortest.duration }),
+    'CD 自动模式时长应匹配 TOC：' + JSON.stringify({ d: inf.duration, want: shortest.duration }),
   );
   const durText = await cdp.eval(`[...document.querySelectorAll('.p-seek > span')].pop()?.innerText || ''`);
   assert(/\d+:\d\d/.test(durText), '进度条应显示 CD 时长：' + durText);
@@ -641,16 +1160,63 @@ add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并播放', a
   );
   const infNext = await cdp.eval(`window.__yoru.playerInfo()`);
   if (rec.kind === 'album') eq(infNext.title, nextTr.title, '下一首应是 CD 上下文里的下一轨');
-  // MCI 的暂停/继续与进度跳转也要接上应用的控制按钮
-  await cdp.eval(`window.__yoru.togglePlay()`);
-  await cdp.waitFor(`window.__yoru.playerInfo().playing === false`, 'MCI 暂停', 8000);
-  await cdp.eval(`window.__yoru.togglePlay()`);
-  await cdp.waitFor(`window.__yoru.playerInfo().playing === true`, 'MCI 继续播放', 8000);
+  // MCI 暂停改为「记录位置 + stop」：从点击到界面暂停的耗时必须接近即时，
+  // 不要再走本机要 0.4–1.1 秒的硬件 pause。
+  const pauseProbe = await cdp.eval(`(async()=>{
+    const t0=performance.now();
+    window.__yoru.togglePlay();
+    let info=window.__yoru.playerInfo();
+    while((info.mciBusy || info.playing) && performance.now()-t0<3000){
+      await new Promise(r=>setTimeout(r,10));
+      info=window.__yoru.playerInfo();
+    }
+    const ms=performance.now()-t0;
+    const status=await fetch(window.yoru.apiBase+'/api/cd/mci/status').then(r=>r.json());
+    return {ms:Math.round(ms),playing:info.playing,current:info.current,status};
+  })()`);
+  console.log('  MCI pause probe:', JSON.stringify({ ms: pauseProbe.ms, paused: pauseProbe.status.paused, playing: pauseProbe.status.playing, positionMs: pauseProbe.status.positionMs }));
+  eq(pauseProbe.playing, false, 'MCI 暂停后播放器状态应立即变为暂停');
+  eq(pauseProbe.status.paused, true, 'MCI 后端应记录暂停状态');
+  eq(pauseProbe.status.playing, false, 'MCI 后端应已停止发声');
+  assert(pauseProbe.ms < 250, `MCI 暂停应接近即时，实际 ${pauseProbe.ms}ms`);
+  const pausedAt = Number(pauseProbe.current);
+  assert(pausedAt > 0.1, '暂停前应有有效播放位置：' + pausedAt);
+  await sleep(700);
+  const stillPaused = Number(await cdp.eval(`window.__yoru.playerInfo().current`));
+  assert(Math.abs(stillPaused - pausedAt) < 0.15, `暂停位置不应漂移：暂停=${pausedAt}，700ms后=${stillPaused}`);
+  const resumeProbe = await cdp.eval(`(async()=>{
+    const t0=performance.now();
+    window.__yoru.togglePlay();
+    let info=window.__yoru.playerInfo();
+    while((info.mciBusy || !info.playing) && performance.now()-t0<8000){
+      await new Promise(r=>setTimeout(r,10));
+      info=window.__yoru.playerInfo();
+    }
+    return {ms:Math.round(performance.now()-t0),playing:info.playing,current:info.current};
+  })()`);
+  console.log('  MCI resume probe:', JSON.stringify(resumeProbe));
+  eq(resumeProbe.playing, true, 'MCI 恢复后应重新播放');
+  assert(
+    resumeProbe.current >= pausedAt - 0.2 && resumeProbe.current <= pausedAt + 1.2,
+    `恢复点应接续暂停点：暂停=${pausedAt}，恢复后=${resumeProbe.current}`,
+  );
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().current > ${pausedAt + 0.15} && window.__yoru.playerInfo().playing === true`,
+    'MCI 恢复后进度继续前进',
+    12000,
+  );
+  // 快速连点：目标状态合并，第一次 pause 之后必须跟上最新意图的 resume，不能永久停在错误状态。
+  await cdp.eval(`window.__yoru.togglePlay();window.__yoru.togglePlay()`);
+  await cdp.waitFor(
+    `(async()=>{const s=await fetch(window.yoru.apiBase+'/api/cd/mci/status').then(r=>r.json());return s.playing===true&&window.__yoru.playerInfo().current>${pausedAt + 0.15}?true:false})()`,
+    'MCI 快速双击后仍实际播放',
+    12000,
+  );
   await cdp.eval(`window.__yoru.seekToTime(5)`);
-  await cdp.waitFor(`window.__yoru.playerInfo().current > 4`, 'MCI 进度跳转', 12000);
+  await cdp.waitFor(`window.__yoru.playerInfo().current > 4 && window.__yoru.playerInfo().current < 8`, 'MCI 进度跳转', 20000);
   const d2 = Number(await cdp.eval(`window.__yoru.playerInfo().duration`));
   await cdp.eval(`window.__yoru.seekToTime(${Math.max(0, d2 - 4)})`);
-  await cdp.waitFor(`window.__yoru.playerInfo().qi === ${(nextIdx + 1) % st.disc.tracks.length}`, 'CD 播完自动下一轨', 15000);
+  await cdp.waitFor(`window.__yoru.playerInfo().qi === ${(nextIdx + 1) % st.disc.tracks.length}`, 'CD 播完自动下一轨', 25000);
   const track3 = st.disc.tracks[(nextIdx + 1) % st.disc.tracks.length];
   await cdp.waitFor(
     `window.__yoru.playerInfo().title === ${JSON.stringify(track3.title)} && window.__yoru.playerInfo().current > 0.2 && window.__yoru.playerInfo().playing === true`,
@@ -680,12 +1246,12 @@ add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并播放', a
   );
   await cdp.eval(`document.querySelector('#btn-mode').click()`);
   await cdp.waitFor(`window.__yoru.playerInfo().mode === 0`, '切回顺序播放', 8000);
-  // 手动切换 CD 播放方式：MCI ↔ 已抓轨 WAV
+  // 手动切换 CD 播放方式：自动（优先 MCI）→ 已抓轨 WAV → 自动
   await cdp.eval(`document.querySelector('.cd-track[data-track="${shortest.track}"] .cd-name').click()`);
   await cdp.waitFor(
-    `window.__yoru.playerInfo().cdMci === true && window.__yoru.playerInfo().current > 0.2`,
-    '回到 MCI 播放',
-    15000,
+    `window.__yoru.playerInfo().cdMci === true && window.__yoru.playerInfo().current > 0.2 && window.__yoru.playerInfo().playing === true`,
+    '回到自动模式的 MCI 播放',
+    25000,
   );
   await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="wav"]').click()`);
   await cdp.waitFor(`localStorage.getItem('yorushika.cdEngine') === 'wav'`, '记住 WAV 播放方式', 5000);
@@ -695,22 +1261,86 @@ add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并播放', a
     5000,
   );
   await cdp.waitFor(
+    `fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json()).then(p=>p.cdEngineManual===true)`,
+    'WAV 偏好标记为手动选择',
+    5000,
+  );
+  await cdp.waitFor(
     `window.__yoru.playerInfo().cdMci === false && String(window.__yoru.audioInfo().src).includes('/api/cd-audio')`,
     '切换到已抓轨 WAV 播放',
     15000,
   );
   await cdp.waitFor(`window.__yoru.audioInfo().time > 0.2`, 'WAV 播放进度', 12000);
-  await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="mci"]').click()`);
-  await cdp.waitFor(`localStorage.getItem('yorushika.cdEngine') === 'mci'`, '切回 MCI 播放方式', 5000);
+  await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="auto"]').click()`);
+  await cdp.waitFor(`localStorage.getItem('yorushika.cdEngine') === 'auto'`, '切回自动播放方式', 5000);
   await cdp.waitFor(
-    `fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json()).then(p=>p.cdEngine==='mci')`,
-    'MCI 偏好写入服务端',
+    `fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json()).then(p=>p.cdEngine==='auto'&&p.cdEngineManual===true)`,
+    '自动偏好写入服务端',
     5000,
   );
   await cdp.waitFor(
-    `window.__yoru.playerInfo().cdMci === true && window.__yoru.playerInfo().current > 0.2`,
-    '从 WAV 切回 MCI',
-    15000,
+    `window.__yoru.playerInfo().cdMci === true && window.__yoru.playerInfo().current > 0.2 && window.__yoru.playerInfo().playing === true`,
+    '从 WAV 切回自动模式并重新由 MCI 播放',
+    25000,
+  );
+  // 高并发竞态：MCI 起播还在途中就切本地歌曲；旧请求不能在新歌开始后继续驱动光驱。
+  await cdp.eval(`document.querySelector('.cd-track[data-track="${shortest.track}"] .cd-name').click()`);
+  await cdp.waitFor(`window.__yoru.playerInfo().cdMode === true && window.__yoru.playerInfo().loading === true`, 'CD 重新进入慢起播', 5000);
+  await sleep(50);
+  await cdp.eval(`(async()=>{await window.__yoru.playTrack('藍二乗')})()`);
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().title === '藍二乗' && window.__yoru.playerInfo().cdMode === false && window.__yoru.playerInfo().playing === true && window.__yoru.playerInfo().current > 0.25`,
+    'MCI 在途时切到本地歌曲',
+    25000,
+  );
+  await sleep(350);
+  const raceState = await cdp.eval(
+    `(async()=>{const s=await fetch(window.yoru.apiBase+'/api/cd/mci/status').then(r=>r.json());return {s,info:window.__yoru.playerInfo(),audio:window.__yoru.audioInfo()}})()`,
+  );
+  eq(raceState.s.playing, false, '切本地歌后迟到的 MCI 请求不能继续播放光驱');
+  eq(raceState.info.cdMci, false, '切本地歌后播放器不应标记为 MCI 播放');
+  assert(raceState.info.title === '藍二乗' && raceState.audio.paused === false, '本地歌应继续正常播放：' + JSON.stringify(raceState.info));
+  // MCI helper 在播放中意外退出：轮询应发现并自动回退缓冲流，不能保留假“播放中”。
+  await cdp.eval(`document.querySelector('.cd-track[data-track="${shortest.track}"] .cd-name').click()`);
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().cdMci === true && window.__yoru.playerInfo().playing === true && window.__yoru.playerInfo().current > 0.2`,
+    '再次进入 MCI 播放以测试中途退出',
+    25000,
+  );
+  killMciHelperProcesses();
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().cdMci === false && window.__yoru.playerInfo().playing === true && window.__yoru.playerInfo().current > 0.2 && String(window.__yoru.audioInfo().src).includes('/api/cd-stream?id=')`,
+    'MCI helper 中途退出后自动回退缓冲流',
+    30000,
+  );
+  // 暂停中 helper 退出：保持暂停，不能擅自从头出声；下一次用户点播放时再自动装载缓冲流。
+  await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="auto"]').click()`);
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().cdMci === true && window.__yoru.playerInfo().playing === true && window.__yoru.playerInfo().current > 0.2`,
+    '再次点自动后重试 MCI 成功',
+    25000,
+  );
+  await cdp.eval(`window.__yoru.togglePlay()`);
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().mciBusy === false && window.__yoru.playerInfo().playing === false`,
+    '暂停到 MCI 后端完成',
+    5000,
+  );
+  killMciHelperProcesses();
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().cdMci === false && window.__yoru.playerInfo().playing === false && window.__yoru.audioInfo().paused === true`,
+    '暂停中 MCI helper 退出后保持暂停',
+    10000,
+  );
+  await sleep(800);
+  const pausedAfterCrash = await cdp.eval(`({info:window.__yoru.playerInfo(),audio:window.__yoru.audioInfo()})`);
+  eq(pausedAfterCrash.info.playing, false, '暂停中 helper 退出后不能自动开始播放');
+  eq(pausedAfterCrash.audio.paused, true, '暂停中 helper 退出后音频元素也必须保持暂停');
+  await cdp.eval(`window.__yoru.togglePlay()`);
+  await cdp.waitFor(
+    `window.__yoru.playerInfo().cdMci === false && window.__yoru.playerInfo().playing === true && window.__yoru.playerInfo().current > 0.2 && String(window.__yoru.audioInfo().src).includes('/api/cd-stream?id=')`,
+    '暂停态回退后下一次点播放自动装载缓冲流',
+    30000,
   );
 });
 
@@ -1256,6 +1886,10 @@ add('state', '状态恢复：音量、模式、上次本地曲目与进度（不
   await cdp.waitFor(`window.__yoru.playerInfo().current > 1`, '恢复播放进度', 8000);
   eq(await cdp.eval(`window.__yoru.audioInfo().paused`), true, '恢复上次曲目后不应自动播放');
 });
+
+// 桌面歌词用例放在最后：它会把播放停在逐字句上，不干扰前面依赖连续播放状态的歌词/彩蛋用例。
+add('lyrics', '歌词：正在播放的每一句始终保持在歌词区垂直居中', centeredLyricsCase);
+add('lyrics', '桌面歌词：词按钮连点 1/2/3、中文逐字、悬停控制面板与锁定', desktopLyricsCase);
 
 /* ---------------- runner ---------------- */
 
