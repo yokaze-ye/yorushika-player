@@ -92,7 +92,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 pnpm run key:rekey <备份文件>  # 更换备份口令（输入旧口令，再输入两次新口令；私钥与公钥不变）
 ```
 
-测试细节与分组见 [`tests/README.md`](tests/README.md)。CI 配置在 `.github/workflows/ci.yml`，push 到 main 或 PR 会跑类型检查、单测、离线 E2E 和生产构建检查。
+测试细节与分组见 [`tests/README.md`](tests/README.md)。CI 配置在 `.github/workflows/ci.yml`，push 到 main 或 PR 会跑类型检查、单测、离线 E2E 和生产构建检查。正式 Release 由受保护的 `.github/workflows/release.yml` 自动构建、签名并发布，一次性的环境/密钥/分支保护配置和发版步骤见 [`RELEASE.md`](RELEASE.md)。
 
 ## B 站音源与账号
 

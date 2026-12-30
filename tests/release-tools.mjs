@@ -23,6 +23,7 @@ import {
 } from '../build/release-lib.mjs';
 import { signUpdateManifest } from '../build/update-manifest.mjs';
 import { encryptPrivateKeyPem, decryptPrivateKeyPem, rekeyBackup } from '../build/backup-signing-key.mjs';
+import { expectedReleaseTag, extractChangelogNotes, assertReleaseTag } from '../build/release-ci.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -298,4 +299,24 @@ test('密钥备份 CLI：rekey 更换口令，旧口令打不开新备份', (t) 
   const restore = spawnSync(process.execPath, [script, 'restore', rekeyedPath, '--public-key', pubPath, '--out', restoredPath], { env: newEnv, stdio: 'ignore' });
   assert.equal(restore.status, 0);
   assert.equal(fs.readFileSync(restoredPath, 'utf8'), privPem);
+});
+
+test('发布工作流：标签守卫、CHANGELOG 说明提取与校验文件生成', (t) => {
+  assert.equal(expectedReleaseTag('1.3.3'), 'v1.3.3');
+  const changelog = '# Changelog\n\n## 1.3.3 — 2026-12-30（测试）\n\n- 修复甲\n- 修复乙\n\n## 1.3.2 — 2026-12-29（旧版）\n\n- 旧内容\n';
+  assert.equal(extractChangelogNotes(changelog, '1.3.3'), '- 修复甲\n- 修复乙');
+  assert.throws(() => extractChangelogNotes(changelog, '9.9.9'), /缺少 9\.9\.9 小节/);
+  const ok = { tag: 'v1.3.3', pkgVersion: '1.3.3', head: 'a'.repeat(40), tagCommit: 'a'.repeat(40), mainCommit: 'b'.repeat(40), isAncestor: true };
+  assert.equal(assertReleaseTag(ok), true);
+  assert.throws(() => assertReleaseTag({ ...ok, tag: 'v1.3.4' }), /与 package\.json 版本不一致/);
+  assert.throws(() => assertReleaseTag({ ...ok, tagCommit: 'c'.repeat(40) }), /指向/);
+  assert.throws(() => assertReleaseTag({ ...ok, isAncestor: false }), /不在 origin\/main/);
+  assert.throws(() => assertReleaseTag({ ...ok, tagCommit: '' }), /找不到发布标签/);
+
+  const dir = tempDir(t);
+  const data = path.join(dir, 'sample.tar.gz');
+  fs.writeFileSync(data, 'release-bytes');
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'build', 'release-ci.mjs'), 'checksum', data], { stdio: 'ignore' });
+  assert.equal(r.status, 0);
+  assert.deepEqual(parseSha256File(data + '.sha256'), { sha256: sha256('release-bytes'), file: 'sample.tar.gz' });
 });

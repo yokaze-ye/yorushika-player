@@ -1,0 +1,238 @@
+name: release
+
+# 受保护的发布流程：
+# 1. 标签（v*）或手动指定标签触发；build 作业不需要也不接触任何签名密钥；
+# 2. 只有最后的 publish 作业进入受保护的 release 环境（需维护者批准）并读取环境密钥；
+# 3. 构建 Windows zip / Linux tar.gz / 合并包，签名并核对全部 15 个资产后才把 draft 发布为 Latest。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要发布的标签（例如 v1.3.3），必须已存在且指向 main 上的提交'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ github.event.inputs.tag || github.ref_name }}
+  MIN_VERSION: '1.2.0'
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Verify release tag and main ancestry
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          node build/release-ci.mjs guard
+      - run: pnpm install --frozen-lockfile
+      # Electron 45 has no package postinstall hook; fetch its runtime explicitly for packaging.
+      - run: node node_modules/electron/install.js
+      - run: pnpm run typecheck
+      - run: pnpm run test:unit
+      - run: pnpm run test:release
+      - run: pnpm run build
+      - name: Package Windows portable zip (also writes resources/version.json)
+        run: node build/package.mjs
+      - name: Generate third-party notices and SBOM
+        run: node build/make-notices.mjs
+      - name: Stage build metadata
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force ci-meta | Out-Null
+          Copy-Item resources/version.json ci-meta/version.json
+      - name: Stage Windows release inputs
+        shell: pwsh
+        run: |
+          $version = (Get-Content -Raw -Encoding UTF8 package.json | ConvertFrom-Json).version
+          New-Item -ItemType Directory -Force ci-out | Out-Null
+          Copy-Item "release/yorushika-player-$version-win-x64.zip" ci-out/
+          Copy-Item release/THIRD_PARTY_NOTICES.md ci-out/
+          Copy-Item release/sbom.cdx.json ci-out/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: build-meta
+          path: ci-meta/
+          retention-days: 3
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: win-build
+          path: ci-out/
+          retention-days: 3
+          if-no-files-found: error
+
+  build-linux:
+    needs: build-windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 10
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: build-meta
+          path: incoming/meta
+      - run: pnpm install --frozen-lockfile
+      # Electron 45 has no package postinstall hook; fetch the Linux runtime explicitly.
+      - run: node node_modules/electron/install.js
+      - name: Build production app and pin the Windows build metadata
+        run: |
+          set -euo pipefail
+          pnpm run build
+          cp incoming/meta/version.json resources/version.json
+      - name: Package Linux tar.gz
+        env:
+          YORU_ELECTRON_LINUX_DIST: ${{ github.workspace }}/node_modules/electron/dist
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          set -euo pipefail
+          pnpm run pack:linux
+          python3 build/make-linux-tar.py
+          version=$(node -p "require('./package.json').version")
+          cmp resources/version.json release/linux-unpacked/resources/resources/version.json
+          mkdir -p ci-out
+          cp "release/yorushika-player-$version-linux-x64.tar.gz" ci-out/
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-build
+          path: ci-out/
+          retention-days: 3
+          if-no-files-found: error
+
+  publish:
+    needs: [build-windows, build-linux]
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Verify release tag and main ancestry
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          node build/release-ci.mjs guard
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: build-meta
+          path: incoming/meta
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: win-build
+          path: incoming/win
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: linux-build
+          path: incoming/linux
+      - name: Assemble release inputs and Windows+Linux bundle
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          mkdir -p release
+          cp incoming/meta/version.json resources/version.json
+          cp incoming/win/*.zip incoming/win/THIRD_PARTY_NOTICES.md incoming/win/sbom.cdx.json release/
+          cp incoming/linux/*.tar.gz release/
+          unzip -q "release/yorushika-player-$version-win-x64.zip" -d release/win-unpacked
+          mkdir -p "$RUNNER_TEMP/linux-extract"
+          tar -xzf "release/yorushika-player-$version-linux-x64.tar.gz" -C "$RUNNER_TEMP/linux-extract"
+          mv "$RUNNER_TEMP/linux-extract/yorushika-player-$version-linux-x64" release/linux-unpacked
+          python3 build/build-win-linux-bundle.py
+          node build/release-ci.mjs checksum "release/yorushika-player-$version-linux-x64.tar.gz" "release/Yorushika-$version-win-linux-bundle.zip"
+      - name: Restore update signing key into ephemeral workspace
+        env:
+          YORU_SIGNING_KEY_BACKUP_B64: ${{ secrets.YORU_SIGNING_KEY_BACKUP_B64 }}
+          YORU_KEY_BACKUP_PASSPHRASE: ${{ secrets.YORU_SIGNING_KEY_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          if [ -z "${YORU_SIGNING_KEY_BACKUP_B64:-}" ] || [ -z "${YORU_KEY_BACKUP_PASSPHRASE:-}" ]; then
+            echo "::error::缺少 release 环境的 YORU_SIGNING_KEY_BACKUP_B64 或 YORU_SIGNING_KEY_PASSPHRASE 密钥"
+            exit 1
+          fi
+          printf '%s' "$YORU_SIGNING_KEY_BACKUP_B64" | base64 -d > "$RUNNER_TEMP/signing-key.keybackup.json"
+          node build/backup-signing-key.mjs restore "$RUNNER_TEMP/signing-key.keybackup.json" --out build/signing/private.pem --force
+      - name: Sign release, write update.json, and run release checks
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          node build/sign-release.mjs "release/yorushika-player-$version-win-x64.zip"
+          node build/make-update-json.mjs --min-version "$MIN_VERSION"
+          node build/release-ci.mjs notes "$RUNNER_TEMP/release-notes.txt"
+          node build/release-prepare.mjs
+          node build/verify-release.mjs "release/yorushika-player-$version-win-x64.zip"
+          node build/verify-update-artifact.mjs release/update.json "release/yorushika-player-$version-win-x64.zip" --public-key resources/update-public.pem
+      - name: Create draft release, upload 15 assets, and verify remote digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(node -p "require('./package.json').version")
+          notes="$RUNNER_TEMP/release-notes.txt"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            is_draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')
+            if [ "$is_draft" != "true" ]; then
+              echo "::error::Release $RELEASE_TAG 已经发布，拒绝覆盖；请提升版本号并创建新标签。"
+              exit 1
+            fi
+            gh release edit "$RELEASE_TAG" --title "Yorushika Player $version" --notes-file "$notes"
+          else
+            gh release create "$RELEASE_TAG" --draft --verify-tag --title "Yorushika Player $version" --notes-file "$notes"
+          fi
+          node build/release-ci.mjs asset-paths > "$RUNNER_TEMP/release-assets.txt"
+          mapfile -t assets < "$RUNNER_TEMP/release-assets.txt"
+          gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
+          gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/remote-assets.json"
+          node build/release-ci.mjs verify-remote-assets "$RUNNER_TEMP/remote-assets.json"
+      - name: Publish verified release as Latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh release edit "$RELEASE_TAG" --draft=false --latest=true
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isLatest,url --jq '"发布完成: " + .tagName + "  draft=" + (.isDraft|tostring) + "  latest=" + (.isLatest|tostring) + "  " + .url'
+      - name: Remove ephemeral signing key
+        if: always()
+        run: rm -f build/signing/private.pem "$RUNNER_TEMP/signing-key.keybackup.json"
