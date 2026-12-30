@@ -10,7 +10,7 @@
   <meta property="og:title" content="Yorushika Player — 把夏天写进夜色里">
   <meta property="og:description" content="一个为ヨルシカ而做的非官方桌面播放器。本地曲库、B 站音源、CD 缓冲流与桌面歌词。">
   <meta property="og:type" content="website">
-  <meta property="og:image" content="https://yokaze-ye.github.io/yorushika-player/assets/og-cover-1.3.2.png">
+  <meta property="og:image" content="https://yokaze-ye.github.io/yorushika-player/assets/og-cover-1.3.3.png">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./assets/favicon.ico" sizes="any">
   <link rel="icon" type="image/png" href="./assets/icon.png">
@@ -43,7 +43,7 @@
         <a href="#faq">问答</a>
         <a href="https://github.com/Yokaze-ye/yorushika-player" target="_blank" rel="noopener noreferrer">GitHub <span aria-hidden="true">↗</span></a>
         <a class="nav-download" href="#download">
-          获取 1.3.2
+          获取 1.3.3
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10h11M11 5.5l4.5 4.5-4.5 4.5"/></svg>
         </a>
       </nav>
@@ -74,7 +74,7 @@
             </a>
           </div>
           <dl class="hero-meta" aria-label="版本信息">
-            <div><dt>最新公开版</dt><dd>v1.3.2</dd></div>
+            <div><dt>最新公开版</dt><dd>v1.3.3</dd></div>
             <div><dt>许可证</dt><dd>GPL-3.0-only</dd></div>
             <div><dt>大小</dt><dd>197 MB</dd></div>
             <div><dt>形态</dt><dd>免安装便携版</dd></div>
@@ -175,18 +175,18 @@
           <article class="feature feature-cd reveal">
             <div class="feature-head">
               <span class="feature-no">04 / CD-DA</span>
-              <span class="feature-chip">Windows · 自动回退</span>
+              <span class="feature-chip">Windows · 自动 / 手动可选</span>
             </div>
             <h3>CD，也可以慢慢听。</h3>
-            <p>当前版本会按 MCI、libcdio 缓冲流、抓轨 WAV 的顺序自动寻找可用方式；暂停、继续与跳转都在播放器侧完成。截图里出现的手动切换来自 v1.2.1 界面。</p>
+            <p>自动模式会按 MCI、libcdio 缓冲流、抓轨 WAV 的顺序寻找可用方式；也可以手动选择只用 MCI、libcdio 缓冲流或抓轨 WAV。暂停、继续与跳转都在播放器侧完成；截图来自较早版本界面。</p>
             <figure class="feature-shot">
               <button class="shot-button" type="button" data-zoom="./assets/app-cd.png" data-caption="CD 页 · 缓冲流播放" aria-label="放大查看 CD 页截图">
-                <img src="./assets/app-cd.png" width="1617" height="885" loading="lazy" decoding="async" alt="CD 页面：识别出整张专辑、14 轨曲目列表，以及缓冲流式 / MCI / 抓轨 WAV 三种播放方式">
+                <img src="./assets/app-cd.png" width="1617" height="885" loading="lazy" decoding="async" alt="CD 页面：识别出整张专辑、14 轨曲目列表，以及播放方式切换（截图来自较早版本界面）">
               </button>
             </figure>
           </article>
         </div>
-        <p class="shot-note">部分截图取自较早版本界面；当前版本为 v1.3.2。</p>
+        <p class="shot-note">部分截图取自较早版本界面；当前版本为 v1.3.3。</p>
       </div>
     </section>
 
@@ -196,11 +196,11 @@
           <p class="section-kicker light"><span>03</span>下载</p>
           <h2 class="display-2">把夏天，<br>带回自己的桌面。</h2>
           <p>Windows 10 / 11 x64 便携版；另提供 Linux x64 实验版。解压即用，不写注册表；不想要了，删掉文件夹就好。</p>
-          <p class="changelog-title">1.3.2 许可证纠错版 <span>已发布</span></p>
-          <ul class="changelog" aria-label="1.3.2 许可证纠错版包含">
-            <li><span>GPL</span> 项目许可证统一为 GPL-3.0-only，QRC 模块补齐 JPOP/LDDC 署名</li>
-            <li><span>源码</span> 补齐 libiconv 对应源码与 MSYS2 构建材料；LICENSE/NOTICE 随包</li>
-            <li><span>—</span> CD 自动回退、桌面歌词字号与锁定、Linux 实验版</li>
+          <p class="changelog-title">1.3.3 CD 播放方式可选与歌词拖动修复 <span>已发布</span></p>
+          <ul class="changelog" aria-label="1.3.3 CD 播放方式可选与歌词拖动修复包含">
+            <li><span>CD</span> 手动选择 MCI、libcdio 缓冲流或抓轨 WAV；自动模式仍按 MCI → libcdio → WAV 回退</li>
+            <li><span>歌词</span> 修复 125% 等高 DPI 缩放下拖动桌面歌词窗口逐渐变大的问题</li>
+            <li><span>—</span> 同步三语界面文案、README 与测试；许可证保持 GPL-3.0-only</li>
           </ul>
           <p class="download-tip">Windows 可执行文件未做 Authenticode 代码签名；首次启动若遇到 Windows SmartScreen，请选择“更多信息 → 仍要运行”。下载始终来自官方 GitHub Release。</p>
         </div>
@@ -212,7 +212,7 @@
               <strong>Yorushika Player</strong>
               <span>Windows · 便携版 · x64 · 最新公开版</span>
             </div>
-            <b>v1.3.2</b>
+            <b>v1.3.3</b>
           </div>
 
           <a class="button button-light button-wide" href="https://github.com/Yokaze-ye/yorushika-player/releases/latest/download/yorushika-player-windows-x64.zip" target="_blank" rel="noopener noreferrer">
@@ -228,16 +228,16 @@
           <dl class="download-facts">
             <div><dt>文件</dt><dd>197 MB</dd></div>
             <div><dt>系统</dt><dd>Windows 10 / 11 x64</dd></div>
-            <div><dt>版本</dt><dd>v1.3.2</dd></div>
+            <div><dt>版本</dt><dd>v1.3.3</dd></div>
             <div><dt>更新</dt><dd>2026.12</dd></div>
           </dl>
 
           <div class="sha">
             <span class="sha-label">SHA-256</span>
-            <code>D1501D0D93B68591E86416A2214825502FD3F0CB978299BD61D4684EFBA8F6F9</code>
+            <code>A5ECD1A35D9A5E1539C2DBCC1F4E471CBFD68CC5415E051FA0467D562C509079</code>
             <button class="copy-btn" type="button" data-copy-hash>复制</button>
           </div>
-          <p class="download-note">下载按钮指向 GitHub 最新稳定版（当前为 v1.3.2）。</p>
+          <p class="download-note">下载按钮指向 GitHub 最新稳定版（当前为 v1.3.3）。</p>
           <p class="download-license">Windows 包内含发布签名清单、LICENSE、NOTICE、第三方声明与 SBOM；Linux 为实验版，不包含 Windows 专属的 CD 功能。</p>
         </div>
       </div>
@@ -270,7 +270,7 @@
           </details>
           <details>
             <summary><span class="faq-num">05</span><span class="faq-q">CD 播放需要先抓轨吗？</span></summary>
-            <div class="faq-a"><p>不需要。当前版本会自动按 MCI、libcdio 缓冲流、抓轨 WAV 的顺序寻找可用方式；也支持手动选择抓轨 WAV。暂停、继续和跳转都在播放器侧完成，不依赖光驱响应。CD 功能仅 Windows 提供，Linux 实验版不包含。</p></div>
+            <div class="faq-a"><p>不需要。自动模式会按 MCI、libcdio 缓冲流、抓轨 WAV 的顺序寻找可用方式；也可以手动选择只用 MCI、只用 libcdio 缓冲流或只用抓轨 WAV（手动方式失败时不会自动切换）。暂停、继续和跳转都在播放器侧完成，不依赖光驱响应。CD 功能仅 Windows 提供，Linux 实验版不包含。</p></div>
           </details>
           <details>
             <summary><span class="faq-num">06</span><span class="faq-q">歌词、翻译和封面从哪里来？</span></summary>
