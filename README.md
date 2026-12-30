@@ -89,6 +89,7 @@ pnpm run pack:zip             # 打包 Windows x64 压缩包
 pnpm run verify:release       # 发布门禁：固定公钥验签、update.json 与包哈希
 pnpm run release:prepare      # 校验 11 个版本化资产，生成 4 个 latest 别名与 15 个资产上传清单
 pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，备份写到仓库外）
+pnpm run key:rekey <备份文件>  # 更换备份口令（输入旧口令，再输入两次新口令；私钥与公钥不变）
 ```
 
 测试细节与分组见 [`tests/README.md`](tests/README.md)。CI 配置在 `.github/workflows/ci.yml`，push 到 main 或 PR 会跑类型检查、单测、离线 E2E 和生产构建检查。

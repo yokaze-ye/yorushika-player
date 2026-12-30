@@ -70,7 +70,7 @@ pnpm run build
 
 - 发布门禁补强：`build/release-gate.mjs` 现在校验固定公钥 Ed25519 签名、`zip.sha256` / `zip.sig` / `update.json` / `resources/version.json` 的版本、构建指纹与构建时间，并在存在时校验 Linux tar.gz 与合并包的 `.sha256`；修复了 `.sha256` 文件缺失被误判为通过的问题。
 - 新增 `build/release-lib.mjs` 与 `build/release-prepare.mjs`（`pnpm run release:prepare`，可加 `--check`）：校验 11 个版本化资产，生成本地 4 个 latest 别名（zip/tar.gz 字节一致，`.sha256` 中文件名改为别名自身）和 `release/UPLOAD_MANIFEST.txt`（15 个资产清单）。上传仍是手动，脚本不联网、不需要 token。
-- 新增 `build/backup-signing-key.mjs`（`pnpm run key:backup|key:verify|key:restore`）：scrypt + AES-256-GCM 加密备份私钥、只在内存中解密做恢复演练、必要时恢复私钥文件；口令隐藏输入或经环境变量提供，不落盘、不打印私钥。真实私钥的备份由维护者在交互终端运行。
+- 新增 `build/backup-signing-key.mjs`（`pnpm run key:backup|key:verify|key:restore|key:rekey`）：scrypt + AES-256-GCM 加密备份私钥、只在内存中解密做恢复演练、必要时恢复私钥文件；`key:rekey` 用旧口令解密后以新口令和全新 salt/IV 重新加密，写盘前回解核对固定公钥；口令隐藏输入或经环境变量提供，不落盘、不打印私钥。真实私钥的备份由维护者在交互终端运行。
 - `build/make-notices.mjs` 生成内容新增 UtaTen 数据来源声明；随包 `build/README*.txt` 与仓库 `README.md` 同步两层校验步骤、SmartScreen 首次运行提示与 UtaTen 来源说明。注意：改动 `build/README*.txt` 会改变下次打包的 buildId；已发布的 1.2.1 资产未重新打包或重签。
 - CI 新增 Ubuntu 任务：在 `ubuntu-latest` 生产构建 Linux tar.gz，并通过 `xvfb-run -a node tests/linux-smoke.mjs --native` 对实际 tar.gz 解压产物跑冒烟测试；`electron-builder.linux.config.js` 支持用 `YORU_ELECTRON_LINUX_DIST` 指向 CI 的 Electron 运行时。
 - 本地已验证：发布工具单测 8/8、原有单测 17/17、主进程 `tsc` 与渲染层 `vue-tsc` 通过、增强后的发布门禁在本地 1.2.1 产物上通过、`release:prepare` 与 `--check` 通过。推送后 GitHub Actions 的 `linux` 任务通过（真实 tar.gz + 原生生产包冒烟）；Windows 任务首次 `test:offline` 曾因首次播放进度断言的界面刷新竞态失败，已改为等待界面进度更新后再断言并重跑通过。

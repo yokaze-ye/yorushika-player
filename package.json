@@ -31,6 +31,7 @@
     "key:backup": "node build/backup-signing-key.mjs create",
     "key:verify": "node build/backup-signing-key.mjs verify",
     "key:restore": "node build/backup-signing-key.mjs restore",
+    "key:rekey": "node build/backup-signing-key.mjs rekey",
     "sbom": "node build/make-notices.mjs"
   },
   "dependencies": {

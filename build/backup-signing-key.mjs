@@ -6,9 +6,11 @@
  *   node build/backup-signing-key.mjs create [--out <备份文件>] [--key <private.pem>] [--public-key <public.pem>] [--force]
  *   node build/backup-signing-key.mjs verify <备份文件> [--public-key <public.pem>]   # 解密到内存并核对固定公钥，不写文件
  *   node build/backup-signing-key.mjs restore <备份文件> [--out <private.pem>] [--public-key <public.pem>] [--force]
+ *   node build/backup-signing-key.mjs rekey <备份文件> [--out <新备份文件>] [--public-key <public.pem>] [--force]  # 用新口令重新加密备份
  *
  * 口令在交互式终端中隐藏输入（create 需输入两次）；自动化场景可设置环境变量
- * YORU_KEY_BACKUP_PASSPHRASE（不会写入磁盘；不要把它写进仓库或 CI 日志）。
+ * YORU_KEY_BACKUP_PASSPHRASE（旧口令）与 YORU_KEY_BACKUP_NEW_PASSPHRASE（rekey 的新口令），
+ * 不会写入磁盘；不要把它们写进仓库或 CI 日志。
  * 默认备份位置：仓库外 ../backups/signing/（不提交进 Git）。
  */
 import crypto from 'node:crypto';
@@ -94,6 +96,13 @@ export function decryptPrivateKeyPem(backup, passphrase) {
   return plaintext;
 }
 
+/** 更换备份口令：先用旧口令解密，再用新口令与全新 salt/IV 重新加密；私钥本身不变。 */
+export function rekeyBackup(backup, oldPassphrase, newPassphrase, options = {}) {
+  if (newPassphrase === oldPassphrase) throw new Error('新口令不能与旧口令相同');
+  const privateKeyPem = decryptPrivateKeyPem(backup, oldPassphrase);
+  return encryptPrivateKeyPem(privateKeyPem, newPassphrase, options);
+}
+
 function readHidden(question) {
   return new Promise((resolve, reject) => {
     const stdin = process.stdin;
@@ -126,17 +135,17 @@ function readHidden(question) {
   });
 }
 
-async function getPassphrase(confirm = false) {
-  const env = process.env.YORU_KEY_BACKUP_PASSPHRASE;
+async function getPassphrase({ confirm = false, envName = 'YORU_KEY_BACKUP_PASSPHRASE', label = '备份口令' } = {}) {
+  const env = process.env[envName];
   if (env) {
-    if (env.length < MIN_PASSPHRASE) throw new Error(`备份口令至少 ${MIN_PASSPHRASE} 个字符`);
+    if (env.length < MIN_PASSPHRASE) throw new Error(`${label}至少 ${MIN_PASSPHRASE} 个字符`);
     return env;
   }
-  if (!process.stdin.isTTY) throw new Error('无法隐藏输入口令：请在交互式终端运行，或设置 YORU_KEY_BACKUP_PASSPHRASE');
-  const first = await readHidden('备份口令：');
-  if (first.length < MIN_PASSPHRASE) throw new Error(`备份口令至少 ${MIN_PASSPHRASE} 个字符`);
+  if (!process.stdin.isTTY) throw new Error(`无法隐藏输入${label}：请在交互式终端运行，或设置 ${envName}`);
+  const first = await readHidden(`${label}：`);
+  if (first.length < MIN_PASSPHRASE) throw new Error(`${label}至少 ${MIN_PASSPHRASE} 个字符`);
   if (confirm) {
-    const second = await readHidden('再次输入口令：');
+    const second = await readHidden(`再次输入${label}：`);
     if (second !== first) throw new Error('两次输入的口令不一致');
   }
   return first;
@@ -199,11 +208,35 @@ async function main() {
       console.log('  公钥指纹：' + fingerprint);
       console.log('  恢复后请运行 node build/verify-release.mjs 验证签名链，并不要把该文件复制进仓库。');
     }
+  } else if (command === 'rekey') {
+    const backupPath = path.resolve(positionals[0] || option('in') || '');
+    if (!backupPath || !fs.existsSync(backupPath)) throw new Error('用法：rekey <备份文件> [--out <新备份文件>] [--public-key <public.pem>] [--force]');
+    const backup = JSON.parse(fs.readFileSync(backupPath, 'utf8'));
+    if (backup.publicKeyFingerprint !== trustedFingerprint) throw new Error('备份的公钥指纹与固定公钥不匹配');
+    const oldPassphrase = await getPassphrase({ label: '旧备份口令' });
+    const newPassphrase = await getPassphrase({ confirm: true, envName: 'YORU_KEY_BACKUP_NEW_PASSPHRASE', label: '新备份口令' });
+    const rekeyed = rekeyBackup(backup, oldPassphrase, newPassphrase);
+    // 写盘前先在内存里回解一次，确保新备份可用且仍是固定公钥对应的私钥。
+    const checked = decryptPrivateKeyPem(rekeyed, newPassphrase);
+    const fingerprint = publicKeyFingerprint(crypto.createPublicKey(crypto.createPrivateKey(checked)));
+    if (fingerprint !== trustedFingerprint) throw new Error('新备份与固定公钥不匹配，拒绝写出');
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+$/, '').replace('T', '-');
+    const outPath = path.resolve(option('out') || path.join(path.dirname(backupPath), `yorushika-signing-key-${stamp}.keybackup.json`));
+    const samePath = outPath === backupPath;
+    if (!samePath && fs.existsSync(outPath) && !force) throw new Error('新备份文件已存在（如要覆盖请加 --force）：' + outPath);
+    fs.mkdirSync(path.dirname(outPath), { recursive: true });
+    const tmpPath = outPath + '.tmp-' + process.pid;
+    fs.writeFileSync(tmpPath, JSON.stringify(rekeyed, null, 2) + '\n', { encoding: 'utf8', mode: 0o600 });
+    fs.renameSync(tmpPath, outPath);
+    console.log('✓ 已用新口令重新加密备份：' + outPath);
+    console.log('  公钥指纹：' + fingerprint);
+    console.log('  请运行 verify 确认新备份可用，再把所有旧备份副本替换掉；旧副本仍可用旧口令解密。');
   } else {
     console.error('用法：');
     console.error('  node build/backup-signing-key.mjs create [--out <备份文件>] [--key <private.pem>] [--public-key <public.pem>] [--force]');
     console.error('  node build/backup-signing-key.mjs verify <备份文件> [--public-key <public.pem>]');
     console.error('  node build/backup-signing-key.mjs restore <备份文件> [--out <private.pem>] [--public-key <public.pem>] [--force]');
+    console.error('  node build/backup-signing-key.mjs rekey <备份文件> [--out <新备份文件>] [--public-key <public.pem>] [--force]');
     process.exitCode = 2;
   }
 }

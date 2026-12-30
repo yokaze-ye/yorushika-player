@@ -22,7 +22,7 @@ import {
   verifyLatestAliases,
 } from '../build/release-lib.mjs';
 import { signUpdateManifest } from '../build/update-manifest.mjs';
-import { encryptPrivateKeyPem, decryptPrivateKeyPem } from '../build/backup-signing-key.mjs';
+import { encryptPrivateKeyPem, decryptPrivateKeyPem, rekeyBackup } from '../build/backup-signing-key.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sha256 = (data) => crypto.createHash('sha256').update(data).digest('hex');
@@ -252,4 +252,50 @@ test('密钥备份 CLI：create/verify/restore 全流程与错口令退出码', 
   assert.equal(fs.readFileSync(restoredPath, 'utf8'), privPem);
   const wrong = spawnSync(process.execPath, [script, 'verify', backupPath, '--public-key', pubPath], { env: { ...env, YORU_KEY_BACKUP_PASSPHRASE: 'wrong-passphrase-000' }, stdio: 'ignore' });
   assert.notEqual(wrong.status, 0);
+});
+
+test('密钥备份：更换口令后旧口令失效、新口令恢复同一私钥', (t) => {
+  const { privPem } = makeKeypair();
+  const oldBackup = encryptPrivateKeyPem(privPem, 'old-passphrase-123', { createdAt: '2026-12-26T00:00:00.000Z' });
+  const newBackup = rekeyBackup(oldBackup, 'old-passphrase-123', 'new-passphrase-456', { createdAt: '2026-12-30T00:00:00.000Z' });
+  assert.equal(newBackup.publicKeyFingerprint, oldBackup.publicKeyFingerprint);
+  assert.notEqual(newBackup.kdf.salt, oldBackup.kdf.salt);
+  assert.notEqual(newBackup.cipher.iv, oldBackup.cipher.iv);
+  assert.notEqual(newBackup.ciphertext, oldBackup.ciphertext);
+  assert.ok(!JSON.stringify(newBackup).includes('PRIVATE KEY'));
+  assert.equal(decryptPrivateKeyPem(newBackup, 'new-passphrase-456'), privPem);
+  assert.equal(decryptPrivateKeyPem(oldBackup, 'old-passphrase-123'), privPem);
+  assert.throws(() => decryptPrivateKeyPem(newBackup, 'old-passphrase-123'), /口令错误|损坏/);
+  assert.throws(() => rekeyBackup(oldBackup, 'old-passphrase-123', 'old-passphrase-123'), /不能与旧口令相同/);
+  assert.throws(() => rekeyBackup(oldBackup, 'wrong-old-passphrase', 'new-passphrase-456'), /口令错误|损坏/);
+  assert.throws(() => rekeyBackup(oldBackup, 'old-passphrase-123', 'short'), /至少 8 个字符/);
+});
+
+test('密钥备份 CLI：rekey 更换口令，旧口令打不开新备份', (t) => {
+  const dir = tempDir(t);
+  const { privPem, pubPem } = makeKeypair();
+  const keyPath = path.join(dir, 'private.pem');
+  const pubPath = path.join(dir, 'public.pem');
+  const backupPath = path.join(dir, 'key.backup.json');
+  const rekeyedPath = path.join(dir, 'key.rekeyed.json');
+  const restoredPath = path.join(dir, 'restored.pem');
+  fs.writeFileSync(keyPath, privPem);
+  fs.writeFileSync(pubPath, pubPem);
+  const script = path.join(ROOT, 'build', 'backup-signing-key.mjs');
+  const oldEnv = { ...process.env, YORU_KEY_BACKUP_PASSPHRASE: 'cli-old-passphrase-123' };
+  const create = spawnSync(process.execPath, [script, 'create', '--key', keyPath, '--public-key', pubPath, '--out', backupPath], { env: oldEnv, stdio: 'ignore' });
+  assert.equal(create.status, 0);
+  const before = fs.readFileSync(backupPath, 'utf8');
+  const rekey = spawnSync(process.execPath, [script, 'rekey', backupPath, '--public-key', pubPath, '--out', rekeyedPath], { env: { ...oldEnv, YORU_KEY_BACKUP_NEW_PASSPHRASE: 'cli-new-passphrase-456' }, stdio: 'ignore' });
+  assert.equal(rekey.status, 0);
+  assert.equal(fs.readFileSync(backupPath, 'utf8'), before);
+  assert.ok(!fs.readFileSync(rekeyedPath, 'utf8').includes('PRIVATE KEY'));
+  const newEnv = { ...process.env, YORU_KEY_BACKUP_PASSPHRASE: 'cli-new-passphrase-456' };
+  const verifyNew = spawnSync(process.execPath, [script, 'verify', rekeyedPath, '--public-key', pubPath], { env: newEnv, stdio: 'ignore' });
+  assert.equal(verifyNew.status, 0);
+  const verifyOldOnNew = spawnSync(process.execPath, [script, 'verify', rekeyedPath, '--public-key', pubPath], { env: oldEnv, stdio: 'ignore' });
+  assert.notEqual(verifyOldOnNew.status, 0);
+  const restore = spawnSync(process.execPath, [script, 'restore', rekeyedPath, '--public-key', pubPath, '--out', restoredPath], { env: newEnv, stdio: 'ignore' });
+  assert.equal(restore.status, 0);
+  assert.equal(fs.readFileSync(restoredPath, 'utf8'), privPem);
 });
