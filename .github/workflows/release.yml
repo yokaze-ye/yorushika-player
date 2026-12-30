@@ -232,7 +232,13 @@ jobs:
         run: |
           set -euo pipefail
           gh release edit "$RELEASE_TAG" --draft=false --latest=true
-          gh release view "$RELEASE_TAG" --json tagName,isDraft,isLatest,url --jq '"发布完成: " + .tagName + "  draft=" + (.isDraft|tostring) + "  latest=" + (.isLatest|tostring) + "  " + .url'
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,publishedAt,url --jq '"发布完成: " + .tagName + "  draft=" + (.isDraft|tostring) + "  " + .url'
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          if [ "$latest" != "$RELEASE_TAG" ]; then
+            echo "::error::Latest 标签是 $latest，预期 $RELEASE_TAG"
+            exit 1
+          fi
+          echo "✓ release/latest 已指向 $latest"
       - name: Remove ephemeral signing key
         if: always()
         run: rm -f build/signing/private.pem "$RUNNER_TEMP/signing-key.keybackup.json"
