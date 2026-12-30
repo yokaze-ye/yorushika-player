@@ -24,6 +24,8 @@
 
 [全部版本与校验文件](https://github.com/Yokaze-ye/yorushika-player/releases) · [更新日志](CHANGELOG.md)
 
+官方网站：<https://yokaze-ye.github.io/yorushika-player/> · <https://chimerical-kangaroo-809c1c.netlify.app/#manifesto>
+
 </div>
 
 > 作者：**时雨丸子** · 许可证：GPL-3.0-only（见 [LICENSE](LICENSE)、[NOTICE.md](NOTICE.md)） · 版本：以最新 Release 和程序「设置 → 关于」为准。
