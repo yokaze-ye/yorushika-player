@@ -22,6 +22,8 @@ const LOCK_SHORTCUTS = ['CommandOrControl+Alt+L', 'CommandOrControl+Alt+Shift+L'
 @Injectable()
 export class DesktopLyricsService implements OnModuleDestroy {
   private win: BrowserWindow | null = null;
+  /** 创建时确定的逻辑宽高；拖动时原样带回，避免每次移动都被 DPI 取整放大。 */
+  private lyricsSize: { width: number; height: number } | null = null;
   private locked = false;
   private lastPayload: DesktopLyricsPayload | null = null;
   private mainCloseBound: BrowserWindow | null = null;
@@ -124,7 +126,17 @@ export class DesktopLyricsService implements OnModuleDestroy {
     if (!win || !win.isVisible()) return { ok: false };
     try {
       const [x, y] = win.getPosition();
-      win.setPosition(x + move.dx, y + move.dy, false);
+      const size = this.lyricsSize;
+      if (size) {
+        // Windows 高 DPI（如 125%）下只调 setPosition 会反复把实际边框换算成更大的 DIP 尺寸，
+        // 表现为桌面歌词每拖一下就变宽一点。这里显式使用创建时的固定宽高只移动位置。
+        win.setBounds(
+          { x: x + move.dx, y: y + move.dy, width: size.width, height: size.height },
+          false,
+        );
+      } else {
+        win.setPosition(x + move.dx, y + move.dy, false);
+      }
       return { ok: true };
     } catch {
       return { ok: false };
@@ -136,6 +148,7 @@ export class DesktopLyricsService implements OnModuleDestroy {
     this.locked = false;
     const w = this.win;
     this.win = null;
+    this.lyricsSize = null;
     if (w && !w.isDestroyed()) {
       try {
         w.destroy();
@@ -185,6 +198,7 @@ export class DesktopLyricsService implements OnModuleDestroy {
     const width = Math.min(1000, Math.max(640, Math.round(workArea.width * 0.62)));
     // 悬停时在歌词下方展开控制面板；面板平时透明隐藏，锁定后整个窗口鼠标穿透。
     const height = 200;
+    this.lyricsSize = { width, height };
     const x = Math.round(workArea.x + (workArea.width - width) / 2);
     const y = Math.round(workArea.y + workArea.height - height - 44);
     const preload = path.join(__dirname, '..', 'preload', 'index.js');
@@ -231,6 +245,7 @@ export class DesktopLyricsService implements OnModuleDestroy {
     });
     win.on('closed', () => {
       this.win = null;
+      this.lyricsSize = null;
       this.locked = false;
       this.unregisterShortcut();
       this.broadcastState();

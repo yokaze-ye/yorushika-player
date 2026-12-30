@@ -1,5 +1,5 @@
 /**
- * Linux 1.3.2 包的冒烟测试（生产构建，不依赖 __yoru 调试钩子）。
+ * Linux 1.3.3 包的冒烟测试（生产构建，不依赖 __yoru 调试钩子）。
  *
  * Windows 主机上通过 WSL2 Ubuntu + WSLg 运行 Linux 包：
  *   node tests/linux-smoke.mjs
@@ -69,7 +69,7 @@ function prepareFixture() {
   fs.writeFileSync(path.join(dataDir, 'folder.txt'), `${WSL_TMP}/music`, 'utf8');
   fs.writeFileSync(
     path.join(dataDir, 'prefs.json'),
-    JSON.stringify({ lang: 'zh', biliSource: false, biliMode: 'mix', cdEngine: 'mci', autoUpdateCheck: true }, null, 2),
+    JSON.stringify({ lang: 'zh', biliSource: false, biliMode: 'mix', cdEngine: 'auto', autoUpdateCheck: true }, null, 2),
     'utf8',
   );
   fs.mkdirSync(path.join(dataDir, 'lyrics'), { recursive: true });
@@ -336,7 +336,7 @@ async function main() {
 
     await cdp.eval(`window.yoru.call('app.quit').catch(() => {})`).catch(() => {});
     await SLEEP(800);
-console.log(`\nLinux 1.3.2 冒烟测试全部通过（${VERSION}）。`);
+console.log(`\nLinux 1.3.3 冒烟测试全部通过（${VERSION}）。`);
   } finally {
     cdp?.close();
     if (child && child.exitCode === null) {

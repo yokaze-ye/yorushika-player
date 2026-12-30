@@ -179,7 +179,9 @@ function patchPrefs(body: any): any {
   if (p.lang === 'zh' || p.lang === 'en' || p.lang === 'ja' || p.lang === '') next.lang = p.lang;
   if (typeof p.biliSource === 'boolean') next.biliSource = p.biliSource;
   if (p.biliMode === 'mix' || p.biliMode === 'bili') next.biliMode = p.biliMode;
-  if (p.cdEngine === 'mci' || p.cdEngine === 'wav') next.cdEngine = p.cdEngine;
+  if (p.cdEngine === 'auto' || p.cdEngine === 'mci' || p.cdEngine === 'stream' || p.cdEngine === 'wav') {
+    next.cdEngine = p.cdEngine;
+  }
   if (typeof p.autoUpdateCheck === 'boolean') next.autoUpdateCheck = p.autoUpdateCheck;
   prefs = next;
   writeJson(KEYS.prefs, prefs);

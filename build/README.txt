@@ -1,4 +1,4 @@
-Yorushika Player 1.3.2 (official release)
+Yorushika Player 1.3.3 (official release)
 =========================================
 
 A desktop player for the Japanese band Yorushika (ヨルシカ), built with
@@ -83,12 +83,14 @@ overlay from the "词" button to clear the lock.
 
 CD playback (Windows)
 ---------------------
-The CD page offers Auto (recommended) and Ripped WAV. Auto tries MCI direct
-playback first; if MCI is unavailable it falls back to libcdio buffered
-streaming, and finally to a ripped WAV. Pausing records the current position
-and stops the disc immediately; resuming continues from that position, so it
-does not wait for the drive's slow hardware pause. The stream helper files
-live in resources/ (yoru-cd-stream.exe and libiconv-2.dll).
+The CD page offers Auto (recommended), MCI, libcdio buffered stream and Ripped
+WAV. Auto tries MCI direct playback first; if MCI is unavailable it falls back
+to libcdio buffered streaming, and finally to a ripped WAV. The three manual
+choices use only the selected engine and never switch to another one
+automatically; press play to retry or choose another mode. Pausing MCI records
+the current position and stops the disc immediately; resuming continues from
+that position, so it does not wait for the drive's slow hardware pause. The
+stream helper files live in resources/ (yoru-cd-stream.exe and libiconv-2.dll).
 
 Bilibili audio source (optional, off by default)
 ---------------------------------------------------

@@ -110,7 +110,7 @@ function makeFixture() {
   // UI 文案断言默认按中文写；固定夹具语言，避免英文/日文系统的 CI runner 因系统语言不同而误报。
   fs.writeFileSync(
     path.join(dataDir, 'prefs.json'),
-    JSON.stringify({ lang: 'zh', biliSource: false, biliMode: 'mix', cdEngine: 'mci', autoUpdateCheck: true }, null, 2),
+    JSON.stringify({ lang: 'zh', biliSource: false, biliMode: 'mix', cdEngine: 'auto', autoUpdateCheck: true }, null, 2),
     'utf8',
   );
 
@@ -727,16 +727,32 @@ const desktopLyricsCase = async (cdp) => {
     eq(hovered.controls, 9, '控制面板应包含字号/上一首/下一首/平假名标注/播放暂停/播放顺序/音量/锁定/隐藏');
     assert(hovered.lockOpen !== 'none' && hovered.lockClosed === 'none', '未锁定时应显示开锁图标，闭锁图标隐藏');
 
-    // 整块面板自定义拖动：从歌词空白处按住移动，窗口位置应发生变化。
-    const posBefore = await lyricCdp.eval(`({x:window.screenX,y:window.screenY})`);
+    // 整块面板自定义拖动：位置应变化，但逻辑/内容宽高不能被高 DPI 取整一次次放大。
+    const dragSnap = `({x:window.screenX,y:window.screenY,w:window.outerWidth,h:window.outerHeight,iw:window.innerWidth,ih:window.innerHeight,cw:document.documentElement.clientWidth,ch:document.documentElement.clientHeight})`;
+    const posBefore = await lyricCdp.eval(dragSnap);
     await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 120 });
     await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 300, y: 120, button: 'left', clickCount: 1 });
-    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 326, y: 132, button: 'left', buttons: 1 });
+    let dragX = 300;
+    let dragY = 120;
+    for (let i = 1; i <= 8; i++) {
+      dragX = 300 + i * 6;
+      dragY = 120 + i * 2;
+      await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dragX, y: dragY, button: 'left', buttons: 1 });
+      await sleep(30);
+    }
     await sleep(250);
-    const posAfter = await lyricCdp.eval(`({x:window.screenX,y:window.screenY})`);
+    const posAfter = await lyricCdp.eval(dragSnap);
     assert(posAfter.x !== posBefore.x || posAfter.y !== posBefore.y, '拖动画布应移动桌面歌词窗口：' + JSON.stringify({ posBefore, posAfter }));
-    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 120, button: 'left', buttons: 1 });
-    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 300, y: 120, button: 'left', clickCount: 1 });
+    eq(
+      [posAfter.iw, posAfter.ih, posAfter.cw, posAfter.ch],
+      [posBefore.iw, posBefore.ih, posBefore.cw, posBefore.ch],
+      '拖动桌面歌词只移动窗口，内容区与布局宽高应保持不变：' + JSON.stringify({ posBefore, posAfter }),
+    );
+    assert(
+      posAfter.w - posBefore.w <= 1 && posAfter.h - posBefore.h <= 1,
+      '拖动不应让外框随每次移动累积变大（激活时最多允许 1px 系统边框）：' + JSON.stringify({ posBefore, posAfter }),
+    );
+    await lyricCdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dragX, y: dragY, button: 'left', clickCount: 1 });
     await sleep(120);
 
     // 字号：从默认 42 调到 44，实际改变歌词大小，并写入服务端偏好（随机端口下仍可跨启动保留）。
@@ -1055,8 +1071,8 @@ add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并用自动�
     '自动按钮旁边应有推荐小字',
   );
   const legacyPrefs = await cdp.eval(`fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json())`);
-  eq(legacyPrefs.cdEngine, 'auto', '旧版 CD 播放偏好应自动迁移到自动模式');
-  eq(legacyPrefs.cdEngineManual, false, '自动迁移不应伪装成用户手动选择');
+  eq(legacyPrefs.cdEngine, 'auto', '夹具默认的 CD 播放方式应为自动');
+  eq(legacyPrefs.cdEngineManual, false, '用户未手动切换时不算手动选择');
   eq(
     await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="auto"]')?.classList.contains('active') || false`),
     true,
@@ -1064,11 +1080,31 @@ add('cd', 'CD：检测光驱 / 轨道列表；有盘时抓最短轨并用自动�
   );
   eq(
     await cdp.eval(`document.querySelectorAll('.cd-engine-btn').length`),
-    2,
-    '播放方式只保留自动与抓轨 WAV 两个按钮',
+    4,
+    '播放方式提供自动、MCI、libcdio 缓冲流、抓轨 WAV 四个按钮',
   );
-  eq(await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="stream"]') === null`), true, '不再提供手动缓冲流式按钮');
-  eq(await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="mci"]') === null`), true, '不再提供手动 MCI 按钮');
+  eq(await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="mci"]') !== null`), true, '提供手动 MCI 按钮');
+  eq(await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="stream"]') !== null`), true, '提供手动缓冲流式按钮');
+  for (const engine of ['mci', 'stream']) {
+    await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="${engine}"]').click()`);
+    await cdp.waitFor(`localStorage.getItem('yorushika.cdEngine') === '${engine}'`, `记住 ${engine} 播放方式`, 5000);
+    await cdp.waitFor(
+      `fetch(window.yoru.apiBase+'/api/prefs').then(r=>r.json()).then(p=>p.cdEngine==='${engine}'&&p.cdEngineManual===true)`,
+      `${engine} 偏好写入服务端并标记为手动选择`,
+      5000,
+    );
+    eq(
+      await cdp.eval(`[...document.querySelectorAll('.cd-engine-btn.active')].map(b=>b.dataset.engine)`),
+      [engine],
+      `手动 ${engine} 按钮应处于选中状态`,
+    );
+  }
+  await cdp.eval(`document.querySelector('.cd-engine-btn[data-engine="auto"]').click()`);
+  await cdp.waitFor(
+    `localStorage.getItem('yorushika.cdEngine') === 'auto'`,
+    '切回自动播放方式',
+    5000,
+  );
   const st = await cdp.eval(`(async()=>{const b=window.yoru.apiBase;return await fetch(b+'/api/cd/status').then(r=>r.json())})()`);
   assert(st && st.ok === true, 'CD 状态接口应返回 ok：' + JSON.stringify(st).slice(0, 200));
   if (!st.disc) {

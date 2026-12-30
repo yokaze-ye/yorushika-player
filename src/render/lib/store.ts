@@ -6,6 +6,7 @@ import { loadPrefs, savePrefs } from './prefs';
 import { bili, clearBiliCache, loadBiliStatus, loginBili, logoutBili, setBiliMode, setBiliSource } from './bili-state';
 import { toast, toastMsg } from './toast';
 import { updates } from './updates';
+import { sanitizeCdPlaybackEngine, type CdPlaybackEngine } from '../../common/preferences';
 import type { MediaKeyAction } from '../../common/jsb';
 import type { AboutInfo, Album, BiliResolveResult, Catalog, LibrarySnapshot, Track, ViewName } from './types';
 
@@ -43,11 +44,11 @@ export function closeNowPlaying(): void {
   ui.nowPlaying = false;
 }
 
-export type CdEngine = 'auto' | 'wav';
+export type CdEngine = CdPlaybackEngine;
 
 function readCdEngine(): CdEngine {
   try {
-    return localStorage.getItem('yorushika.cdEngine') === 'wav' ? 'wav' : 'auto';
+    return sanitizeCdPlaybackEngine(localStorage.getItem('yorushika.cdEngine'));
   } catch {
     return 'auto';
   }
@@ -63,17 +64,31 @@ let cdMciActionBusy = false;
 let cdMciWanted: { playing: boolean; seq: number } | null = null;
 let cdReloadOnPlay = false;
 
-/** CD 播放方式：自动（MCI 优先，失败自动回退）或只用抓轨 WAV；记忆在 localStorage */
+/** CD 播放方式：自动回退链，或手动只用 MCI / libcdio 缓冲流 / 抓轨 WAV；记忆在 localStorage */
 export const cdPrefs = reactive({ engine: readCdEngine() as CdEngine });
 
+const CD_ENGINE_TOASTS: Record<CdEngine, string> = {
+  auto: 'cd.engineAutoToast',
+  mci: 'cd.engineMciToast',
+  stream: 'cd.engineStreamToast',
+  wav: 'cd.engineWavToast',
+};
+
 export async function setCdEngine(engine: CdEngine): Promise<void> {
-  const next: CdEngine = engine === 'wav' ? 'wav' : 'auto';
-  const broken = cdMciBroken || cdStreamBroken;
-  if (next === 'auto') {
-    // 再次点击「自动」时清掉本次会话的回退标记，允许重新尝试 MCI / 缓冲流。
-    cdMciBroken = false;
-    cdStreamBroken = false;
-  }
+  const next = sanitizeCdPlaybackEngine(engine);
+  const mciWasBroken = cdMciBroken;
+  const streamWasBroken = cdStreamBroken;
+  // 手动选到某个引擎，或再次点击它：清掉本次会话的失败标记，允许重新尝试。
+  if (next === 'auto' || next === 'mci') cdMciBroken = false;
+  if (next === 'auto' || next === 'stream') cdStreamBroken = false;
+  const retry =
+    next === 'auto'
+      ? mciWasBroken || streamWasBroken
+      : next === 'mci'
+        ? mciWasBroken
+        : next === 'stream'
+          ? streamWasBroken
+          : false;
   if (next === cdPrefs.engine) {
     try {
       localStorage.setItem('yorushika.cdEngine', next);
@@ -81,7 +96,7 @@ export async function setCdEngine(engine: CdEngine): Promise<void> {
       /* ignore */
     }
     void savePrefs({ cdEngine: next });
-    if (next === 'auto' && broken && player.cdMode && player.cdTracks.length) await playCdAt(player.qi);
+    if (retry && player.cdMode && player.cdTracks.length) await playCdAt(player.qi);
     return;
   }
   cdPrefs.engine = next;
@@ -91,7 +106,7 @@ export async function setCdEngine(engine: CdEngine): Promise<void> {
     /* ignore */
   }
   void savePrefs({ cdEngine: next });
-  toast(t(next === 'wav' ? 'cd.engineWavToast' : 'cd.engineAutoToast'));
+  toast(t(CD_ENGINE_TOASTS[next]));
   if (player.cdMode && player.cdTracks.length) await playCdAt(player.qi);
 }
 
@@ -187,7 +202,9 @@ export async function hydratePreferences(): Promise<void> {
   if (p.lang === 'zh' || p.lang === 'en' || p.lang === 'ja') applyLangPreference(p.lang);
   if (typeof p.biliSource === 'boolean') bili.enabled = p.biliSource;
   if (p.biliMode === 'mix' || p.biliMode === 'bili') bili.mode = p.biliMode;
-  if (p.cdEngine === 'auto' || p.cdEngine === 'wav') cdPrefs.engine = p.cdEngine;
+  if (p.cdEngine === 'auto' || p.cdEngine === 'mci' || p.cdEngine === 'stream' || p.cdEngine === 'wav') {
+    cdPrefs.engine = p.cdEngine;
+  }
   if (typeof p.autoUpdateCheck === 'boolean') updates.autoCheck = p.autoUpdateCheck;
 }
 
@@ -286,6 +303,23 @@ audio.addEventListener('ended', () => {
   if (!(player.cdMode && player.cdMci)) nextTrack(true);
 });
 audio.addEventListener('error', () => {
+  if (
+    player.cdMode &&
+    !player.cdMci &&
+    cdPrefs.engine === 'stream' &&
+    !cdStreamStarting &&
+    cdStreamId &&
+    String(audio.src).includes('id=' + cdStreamId)
+  ) {
+    // 手动选的缓冲流失败：不自动改播 WAV，停在原地；再次点播放会重新尝试缓冲流。
+    cdStreamBroken = true;
+    cdStreamId = '';
+    player.playing = false;
+    cdReloadOnPlay = true;
+    void api.cdStreamClose();
+    toast(t('cd.streamUnavailable'));
+    return;
+  }
   if (
     !player.cdMode ||
     player.cdMci ||
@@ -715,6 +749,12 @@ async function pollCdMci(): Promise<void> {
       cdMciBroken = true;
       player.cdMci = false;
       player.playing = false;
+      if (cdPrefs.engine !== 'auto') {
+        // 手动选的 MCI 退出：不自动改用缓冲流/WAV，下次点播放重新尝试 MCI。
+        cdReloadOnPlay = true;
+        toast(t('cd.mciUnavailable'));
+        return;
+      }
       if (wasPlaying) {
         toast(t('cd.mciFallback'));
         void playCdAt(player.qi);
@@ -812,8 +852,8 @@ async function leaveCd(): Promise<void> {
 
 /**
  * 按 CD 上下文索引装载一轨：
- *   自动模式：MCI 直读 > libcdio 缓冲流式 > 抓轨 WAV。
- * MCI / 流式不可用时自动回退；WAV 是最后兜底，也可由用户单独选择。
+ *   自动模式：MCI 直读 > libcdio 缓冲流式 > 抓轨 WAV，失败自动回退。
+ *   手动模式：只用所选引擎（MCI / 缓冲流 / WAV），失败不切换到其他引擎。
  */
 export async function playCdAt(index: number): Promise<void> {
   const tr = player.cdTracks[index];
@@ -841,67 +881,69 @@ export async function playCdAt(index: number): Promise<void> {
   let cancelled = false;
   try {
     const engine = cdPrefs.engine;
-    if (engine === 'auto') {
-      if (!cdMciBroken) {
-        if (seq !== cdLoadSeq) return;
-        const mci = await api.cdMciPost('play', { track: tr.track });
-        if (seq !== cdLoadSeq) return;
-        if (mci.ok) {
-          player.cdMci = true;
-          player.duration = mci.durationMs / 1000;
-          player.current = mci.positionMs / 1000;
-          player.playing = !!mci.playing;
-          player.loading = false;
-          startCdMciPolling();
-          started = true;
-        } else {
-          cdMciBroken = true;
-          player.cdMci = false;
-          try {
-            await api.cdMciPost('stop');
-          } catch {
-            /* 让设备回到空闲，再试流式 */
-          }
-          if (seq !== cdLoadSeq) return;
-          toast(t('cd.mciFallback'));
-        }
-      }
-      if (!started && !cancelled && !cdStreamBroken) {
-        if (seq !== cdLoadSeq) return;
-        const stream = await api.cdStreamOpen(player.cdDiscId, tr.track);
-        if (seq !== cdLoadSeq) return;
-        if (stream.ok && stream.id) {
-          player.duration = stream.durationSec || 0;
-          cdStreamId = stream.id;
-          const streamUrl = api.cdStreamUrl(stream.id);
-          audio.src = streamUrl;
-          audio.volume = 0;
-          cdStreamStarting = true;
-          try {
-            await audio.play();
-            if (seq !== cdLoadSeq) {
-              if (String(audio.src) === streamUrl) audio.pause();
-              return;
-            }
-            void fadeTo(player.volume, 320);
-            started = true;
-          } catch (e) {
-            if ((e as { name?: string } | undefined)?.name === 'AbortError') cancelled = true;
-          } finally {
-            cdStreamStarting = false;
-          }
+    const auto = engine === 'auto';
+    const allowMci = engine === 'mci' || (auto && !cdMciBroken);
+    const allowStream = engine === 'stream' || (auto && !cdStreamBroken);
+    const allowWav = auto || engine === 'wav';
+    if (allowMci) {
+      if (seq !== cdLoadSeq) return;
+      const mci = await api.cdMciPost('play', { track: tr.track });
+      if (seq !== cdLoadSeq) return;
+      if (mci.ok) {
+        player.cdMci = true;
+        player.duration = mci.durationMs / 1000;
+        player.current = mci.positionMs / 1000;
+        player.playing = !!mci.playing;
+        player.loading = false;
+        startCdMciPolling();
+        started = true;
+      } else {
+        cdMciBroken = true;
+        player.cdMci = false;
+        try {
+          await api.cdMciPost('stop');
+        } catch {
+          /* 让设备回到空闲，再试流式 */
         }
         if (seq !== cdLoadSeq) return;
-        if (!started && !cancelled) {
-          cdStreamBroken = true;
-          cdStreamId = '';
-          await api.cdStreamClose();
-          if (seq !== cdLoadSeq) return;
-          toast(t('cd.streamFallback'));
-        }
+        toast(t(auto ? 'cd.mciFallback' : 'cd.mciUnavailable'));
       }
     }
-    if (!started && !cancelled) {
+    if (!started && !cancelled && allowStream) {
+      if (seq !== cdLoadSeq) return;
+      const stream = await api.cdStreamOpen(player.cdDiscId, tr.track);
+      if (seq !== cdLoadSeq) return;
+      if (stream.ok && stream.id) {
+        player.duration = stream.durationSec || 0;
+        cdStreamId = stream.id;
+        const streamUrl = api.cdStreamUrl(stream.id);
+        audio.src = streamUrl;
+        audio.volume = 0;
+        cdStreamStarting = true;
+        try {
+          await audio.play();
+          if (seq !== cdLoadSeq) {
+            if (String(audio.src) === streamUrl) audio.pause();
+            return;
+          }
+          void fadeTo(player.volume, 320);
+          started = true;
+        } catch (e) {
+          if ((e as { name?: string } | undefined)?.name === 'AbortError') cancelled = true;
+        } finally {
+          cdStreamStarting = false;
+        }
+      }
+      if (seq !== cdLoadSeq) return;
+      if (!started && !cancelled) {
+        cdStreamBroken = true;
+        cdStreamId = '';
+        await api.cdStreamClose();
+        if (seq !== cdLoadSeq) return;
+        toast(t(auto ? 'cd.streamFallback' : 'cd.streamUnavailable'));
+      }
+    }
+    if (!started && !cancelled && allowWav) {
       // 手动选 WAV，或流式/MCI 不可用：确保设备已停，再走本地 WAV。
       if (seq !== cdLoadSeq) return;
       try {
@@ -938,7 +980,12 @@ export async function playCdAt(index: number): Promise<void> {
       }
     }
   } finally {
-    if (seq === cdLoadSeq) player.loading = false;
+    if (seq === cdLoadSeq) {
+      player.loading = false;
+      // 手动引擎本轮没起来（MCI 不可用、缓冲流打开失败、抓轨失败等）：
+      // 下一次点播放必须重新走所选引擎，不能误播 audio 里残留的上一首/上一种音源。
+      if (!started && !cancelled && cdPrefs.engine !== 'auto') cdReloadOnPlay = true;
+    }
   }
   if (started && seq === cdLoadSeq) await api.saveState({ lastTitle: tr.title, position: 0 });
 }

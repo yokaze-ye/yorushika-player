@@ -66,7 +66,7 @@
 - MV：内嵌 B 站播放器，可在浏览器打开
 - 彩蛋：藍二乗墨迹、春泥棒樱花；标题栏随主题与彩蛋无缝变色
 - **B 站音源（可选）**：本机没有的歌，可用 B 站视频的音轨来听（有损；默认关闭，可在设置里开启并登录 B 站）
-- **CD / 光驱**：检测音频 CD、按轨道时长识别专辑（自动填曲名与歌词）；Windows 版的「自动（推荐）」优先用 MCI 直接播放，MCI 不可用时自动改用 libcdio 缓冲流，仍不可用再回退抓轨 WAV；暂停时立刻记录当前位置并停转，恢复时从该位置继续，避免硬件 pause 的延迟和暂停点偏移；也可以只播「抓轨 WAV」。播放页使用普通银白 CD 光盘造型，并可一键打开 WAV 文件夹（需要 Windows 光驱）
+- **CD / 光驱**：检测音频 CD、按轨道时长识别专辑（自动填曲名与歌词）；Windows 版的「自动（推荐）」优先用 MCI 直接播放，MCI 不可用时自动改用 libcdio 缓冲流，仍不可用再回退抓轨 WAV；也可以手动选择只用 MCI、只用 libcdio 缓冲流或只用抓轨 WAV（手动方式失败时不会自动切换）。MCI 暂停时立刻记录当前位置并停转，恢复时从该位置继续，避免硬件 pause 的延迟和暂停点偏移。播放页使用普通银白 CD 光盘造型，并可一键打开 WAV 文件夹（需要 Windows 光驱）
 - 隐私：无遥测；联网仅用于歌词、LIVE/MV、本地服务、更新检查（GitHub Release，失败静默，可在设置里关闭启动自动检查），以及开启 B 站音源后的音轨获取
 - 全局媒体键：播放/暂停、上一首、下一首、停止（不抢占系统音量键；停止会暂停并回到开头）
 
@@ -76,12 +76,12 @@
 pnpm install
 pnpm run dev                  # 构建主进程，启动 Vite 热更新和 Electron 开发窗口
 pnpm run typecheck            # 主进程 + 渲染层严格类型检查
-pnpm run test:unit            # 27 组单测
+pnpm run test:unit            # 28 组单测
 pnpm run test:release         # 发布校验、latest 别名与密钥备份工具单测
 pnpm run build:test           # E2E 专用的测试构建（保留验收钩子）
 pnpm run test:offline         # 36 项不依赖外网的界面回归
 pnpm run test:online          # 12 项 B 站 / 更新检查联网回归
-pnpm run test:linux           # WSL2/Linux 上的 1.3.2 生产包冒烟测试
+pnpm run test:linux           # WSL2/Linux 上的 1.3.3 生产包冒烟测试
 pnpm run build                # 生产构建，自动确认调试钩子已移除
 pnpm run pack:zip             # 打包 Windows x64 压缩包
 pnpm run verify:release       # 发布门禁：固定公钥验签、update.json 与包哈希
@@ -109,7 +109,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 
 ### 普通用户：核对 SHA-256（推荐）
 
-1. 在 [Releases](https://github.com/Yokaze-ye/yorushika-player/releases) 下载压缩包和对应的 `.sha256` 文件：版本化包如 `yorushika-player-1.3.2-win-x64.zip` 对应 `yorushika-player-1.3.2-win-x64.zip.sha256`；latest 别名 `yorushika-player-windows-x64.zip` 对应 `yorushika-player-windows-x64.zip.sha256`（Linux 同理）。
+1. 在 [Releases](https://github.com/Yokaze-ye/yorushika-player/releases) 下载压缩包和对应的 `.sha256` 文件：版本化包如 `yorushika-player-1.3.3-win-x64.zip` 对应 `yorushika-player-1.3.3-win-x64.zip.sha256`；latest 别名 `yorushika-player-windows-x64.zip` 对应 `yorushika-player-windows-x64.zip.sha256`（Linux 同理）。
 2. 用 7-Zip 右键压缩包 → **CRC SHA** → **SHA-256**，复制算出的 64 位十六进制值。
 3. 与 `.sha256` 文件里的值逐字符对比（忽略大小写，不用比后面的文件名）。
 
@@ -132,7 +132,7 @@ pnpm run key:backup           # 加密备份签名私钥（口令隐藏输入，
 git clone https://github.com/Yokaze-ye/yorushika-player.git
 cd yorushika-player
 # 把下载的 zip 和对应的 .release.json 放到仓库根目录后执行
-node build/verify-release.mjs .\yorushika-player-1.3.2-win-x64.zip .\yorushika-player-1.3.2-win-x64.release.json --public-key .\resources\update-public.pem
+node build/verify-release.mjs .\yorushika-player-1.3.3-win-x64.zip .\yorushika-player-1.3.3-win-x64.release.json --public-key .\resources\update-public.pem
 ```
 
 - 脚本会用仓库内固定的 `resources/update-public.pem`（公钥指纹 `7dcc21b598c53946fdc766ea98f8a9ba1d05d3b406607b0bcd0e19932059b481`）核对大小、SHA-256 和 Ed25519 签名；通过时输出 `✅` 和「结论：这是作者（时雨丸子）签名的官方发布包。」；

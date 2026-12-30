@@ -2,7 +2,9 @@ import { Inject, Injectable } from '@nestjs/common';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  CD_PLAYBACK_ENGINES,
   DEFAULT_PREFERENCES,
+  sanitizeCdPlaybackEngine,
   sanitizeDesktopLyricsFontSize,
   type AppPreferences,
   type BiliSourceMode,
@@ -42,7 +44,7 @@ export class PreferencesService {
     if (p.lang === 'zh' || p.lang === 'en' || p.lang === 'ja') this.prefs.lang = p.lang as UiLanguage;
     if (typeof p.biliSource === 'boolean') this.prefs.biliSource = p.biliSource;
     if (p.biliMode === 'mix' || p.biliMode === 'bili') this.prefs.biliMode = p.biliMode as BiliSourceMode;
-    if (p.cdEngine === 'auto' || p.cdEngine === 'wav') {
+    if (typeof p.cdEngine === 'string' && (CD_PLAYBACK_ENGINES as readonly string[]).includes(p.cdEngine)) {
       this.prefs.cdEngine = p.cdEngine as CdPlaybackEngine;
       this.prefs.cdEngineManual = true;
     }
@@ -62,9 +64,9 @@ export class PreferencesService {
       if (raw.lang === 'zh' || raw.lang === 'en' || raw.lang === 'ja') this.prefs.lang = raw.lang as UiLanguage;
       if (typeof raw.biliSource === 'boolean') this.prefs.biliSource = raw.biliSource;
       if (raw.biliMode === 'mix' || raw.biliMode === 'bili') this.prefs.biliMode = raw.biliMode as BiliSourceMode;
-      // 1.2.x 的 stream/mci 是两套手动模式；融合后统一迁移到 auto。
-      // 只有 WAV 仍保留原来的含义，继续尊重用户以前的选择。
-      const engine = raw.cdEngine === 'wav' ? 'wav' : 'auto';
+      // 手动模式（MCI / libcdio 缓冲流 / 抓轨 WAV）重新可选：保留用户以前选过的引擎，
+      // 只有缺失或无法识别的旧值才回落到自动模式。
+      const engine = sanitizeCdPlaybackEngine(raw.cdEngine);
       this.prefs.cdEngine = engine;
       this.prefs.cdEngineManual = raw.cdEngineManual === true;
       if (typeof raw.desktopLyricsFontSize === 'number' && Number.isFinite(raw.desktopLyricsFontSize)) {

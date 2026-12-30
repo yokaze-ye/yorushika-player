@@ -1,4 +1,4 @@
-Yorushika Player 1.3.2 — Windows + Linux bundle
+Yorushika Player 1.3.3 — Windows + Linux bundle
 =================================================
 
 This is a normal ZIP containing TWO complete builds. It is NOT a single
@@ -26,7 +26,7 @@ Data directories
 Windows: %LOCALAPPDATA%\YorushikaPlayer\data
 Linux:   $XDG_DATA_HOME/YorushikaPlayer/data (or ~/.local/share/YorushikaPlayer/data)
 
-Both folders come from the same 1.3.2 source tree; the build fingerprint is in
+Both folders come from the same 1.3.3 source tree; the build fingerprint is in
 resources/resources/version.json in each folder.
 
 Verification and credits

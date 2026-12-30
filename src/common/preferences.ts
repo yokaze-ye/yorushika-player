@@ -1,8 +1,19 @@
 /** 跨进程共享的用户偏好。 */
 export type UiLanguage = 'zh' | 'en' | 'ja';
 export type BiliSourceMode = 'mix' | 'bili';
-/** auto：优先 MCI，失败后依次回退 libcdio 缓冲流、抓轨 WAV；wav：只用抓轨。 */
-export type CdPlaybackEngine = 'auto' | 'wav';
+/**
+ * CD 播放方式：
+ * auto：优先 MCI，失败后依次回退 libcdio 缓冲流、抓轨 WAV；
+ * mci：只用 MCI；stream：只用 libcdio 缓冲流；wav：只用抓轨 WAV。
+ */
+export type CdPlaybackEngine = 'auto' | 'mci' | 'stream' | 'wav';
+
+export const CD_PLAYBACK_ENGINES: readonly CdPlaybackEngine[] = ['auto', 'mci', 'stream', 'wav'];
+
+/** 非法/缺失值回落到默认的自动模式。 */
+export function sanitizeCdPlaybackEngine(value: unknown): CdPlaybackEngine {
+  return value === 'mci' || value === 'stream' || value === 'wav' ? value : 'auto';
+}
 
 export const DESKTOP_LYRICS_FONT_MIN = 22;
 export const DESKTOP_LYRICS_FONT_MAX = 52;

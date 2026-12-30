@@ -104,6 +104,20 @@ onMounted(() => {
           <button
             type="button"
             class="cd-engine-btn"
+            :class="{ active: cdPrefs.engine === 'mci' }"
+            data-engine="mci"
+            @click="setCdEngine('mci')"
+          >{{ t('cd.engineMci') }}</button>
+          <button
+            type="button"
+            class="cd-engine-btn"
+            :class="{ active: cdPrefs.engine === 'stream' }"
+            data-engine="stream"
+            @click="setCdEngine('stream')"
+          >{{ t('cd.engineStream') }}</button>
+          <button
+            type="button"
+            class="cd-engine-btn"
             :class="{ active: cdPrefs.engine === 'wav' }"
             data-engine="wav"
             @click="setCdEngine('wav')"

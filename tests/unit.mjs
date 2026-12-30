@@ -17,7 +17,7 @@ import { isAllowedExternalUrl, isBilibiliDomainUrl } from '../src/common/externa
 import { sanitizeTiming } from '../src/main/modules/server/lyric-timing-store.ts';
 import { cleanTitle, durToSec, isAllowedUploader, wbiSignedQuery } from '../src/main/modules/bili/bili-http.ts';
 import { isMediaKeyAction } from '../src/common/jsb.ts';
-import { DEFAULT_PREFERENCES, sanitizeDesktopLyricsFontSize } from '../src/common/preferences.ts';
+import { DEFAULT_PREFERENCES, sanitizeCdPlaybackEngine, sanitizeDesktopLyricsFontSize } from '../src/common/preferences.ts';
 import { desktopLyricsClickAction, sanitizeDesktopLyricsCommand, sanitizeDesktopLyricsMove, sanitizeDesktopLyricsPayload } from '../src/common/desktop-lyrics.ts';
 
 const baseState = { ...defaultState(), volume: 0.35, lastTitle: '藍二乗', position: 12.5, mode: 2, queue: ['藍二乗'] };
@@ -50,6 +50,15 @@ test('state schema: 错误版本/越界/类型错误返回 null', () => {
 test('CD 播放偏好：默认自动（优先 MCI、失败自动回退），且不算作用户手动选择', () => {
   assert.equal(DEFAULT_PREFERENCES.cdEngine, 'auto');
   assert.equal(DEFAULT_PREFERENCES.cdEngineManual, false);
+});
+
+test('CD 播放方式：自动/MCI/libcdio 缓冲流/抓轨 WAV 可选，非法值回退自动', () => {
+  for (const engine of ['auto', 'mci', 'stream', 'wav']) {
+    assert.equal(sanitizeCdPlaybackEngine(engine), engine);
+  }
+  for (const bad of [undefined, null, '', 'ripper', 1, {}]) {
+    assert.equal(sanitizeCdPlaybackEngine(bad), 'auto');
+  }
 });
 
 test('桌面歌词字号：默认 42，合法数值四舍五入并限制在 22–52', () => {

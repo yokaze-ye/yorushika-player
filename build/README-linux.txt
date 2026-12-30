@@ -1,4 +1,4 @@
-Yorushika Player 1.3.2 (Linux x64, experimental)
+Yorushika Player 1.3.3 (Linux x64, experimental)
 ===================================================
 
 This is an experimental Linux build produced by cross-building the existing
